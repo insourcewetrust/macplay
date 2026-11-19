@@ -1,0 +1,292 @@
+package app.declic.logic
+
+import app.declic.data.Day
+import app.declic.data.Store
+import app.declic.data.fmtClock
+import app.declic.data.fmtMin
+import app.declic.model.AppCategory
+import app.declic.model.AppLimit
+import app.declic.model.AppState
+import app.declic.model.PendingChange
+import app.declic.model.Schedule
+import app.declic.model.WebCategory
+import app.declic.model.WebLimit
+import java.util.UUID
+import kotlin.math.min
+
+enum class BlockReason(val emoji: String, val title: String) {
+    DAILY("⏰", "Temps écoulé"),
+    OPENS("🚪", "Plus d'ouvertures aujourd'hui"),
+    WEEKLY("📅", "Limite de la semaine atteinte"),
+    MONTHLY("🗓️", "Limite du mois atteinte"),
+    BUDGET("🎯", "Budget du jour épuisé"),
+    SCHEDULE("🌙", "Plage sans écran"),
+    FOCUS("🎧", "Session focus en cours"),
+    BLOCKED_APP("⛔", "App bloquée"),
+    WEB("🌐", "Site bloqué"),
+    PROTECTION("🛡️", "Mode Béton actif")
+}
+
+sealed class Verdict {
+    data object Allow : Verdict()
+    data class Limited(val remainingMs: Long) : Verdict()
+    data class Block(val reason: BlockReason, val detail: String) : Verdict()
+}
+
+sealed class EditResult {
+    data object Applied : EditResult()
+    data class Scheduled(val applyAt: Long) : EditResult()
+    data class Refused(val why: String) : EditResult()
+}
+
+/**
+ * Les règles du jeu. Deux principes :
+ * 1. Quand une limite est atteinte, c'est fini pour la journée : pas de bouton "+15 min".
+ * 2. Durcir ses règles est immédiat, les assouplir demande un délai (ou est impossible en Mode Béton).
+ */
+object Policy {
+
+    fun isStrict(s: AppState, now: Long = System.currentTimeMillis()) = now < s.settings.strictUntil
+
+    fun activeSchedule(s: AppState, now: Long = System.currentTimeMillis()): Schedule? {
+        val minute = Day.minuteOfDay()
+        val today = Day.of(now)
+        val dow = Day.dayOfWeek(today)
+        val yesterdayDow = Day.dayOfWeek(today - 1)
+        return s.schedules.firstOrNull { sc ->
+            if (!sc.enabled) return@firstOrNull false
+            if (sc.start == sc.end) return@firstOrNull false
+            if (sc.start < sc.end) minute in sc.start until sc.end && dow in sc.days
+            else (minute >= sc.start && dow in sc.days) || (minute < sc.end && yesterdayDow in sc.days)
+        }
+    }
+
+    fun isDistracting(s: AppState, pkg: String, cat: AppCategory): Boolean =
+        s.limits.any { it.pkg == pkg } || cat.risk >= 0.6
+
+    private fun usedInRange(s: AppState, pkg: String, fromDay: Long, today: Long): Long =
+        s.history.filter { it.epochDay in fromDay until today }.sumOf { (it.apps[pkg] ?: 0).toLong() } * 60_000L
+
+    fun evaluateApp(
+        s: AppState,
+        pkg: String,
+        cat: AppCategory,
+        appMsToday: Long,
+        totalMsToday: Long,
+        opensToday: Int,
+        essential: Boolean,
+        now: Long = System.currentTimeMillis()
+    ): Verdict {
+        if (essential) return Verdict.Allow
+        val limit = s.limits.firstOrNull { it.pkg == pkg }
+        val f = ProgramEngine.factor(s.program)
+        val distracting = limit != null || cat.risk >= 0.6
+        val today = Day.of(now)
+
+        if (distracting) {
+            if (now < s.focusUntil) {
+                return Verdict.Block(BlockReason.FOCUS, "Ta session focus se termine à ${Day.dateTime(s.focusUntil).substringAfter("à ")}. Tiens bon, c'est presque fini.")
+            }
+            activeSchedule(s, now)?.let { sc ->
+                return Verdict.Block(BlockReason.SCHEDULE, "${sc.emoji} ${sc.name} jusqu'à ${fmtClock(sc.end)}. Ton téléphone se repose, toi aussi.")
+            }
+        }
+
+        var remaining = Long.MAX_VALUE
+        if (limit != null) {
+            val daily = limit.currentDaily(f)
+            if (daily != null) {
+                if (daily == 0) return Verdict.Block(BlockReason.BLOCKED_APP, "${limit.label} est bloquée pendant tout ton programme.")
+                val left = daily * 60_000L - appMsToday
+                if (left <= 0) return Verdict.Block(BlockReason.DAILY, "Tu as utilisé tes ${fmtMin(daily)} de ${limit.label} aujourd'hui. Rendez-vous demain !")
+                remaining = min(remaining, left)
+            }
+            limit.currentOpens(f)?.let { max ->
+                if (opensToday > max) return Verdict.Block(BlockReason.OPENS, "Tu as ouvert ${limit.label} $max fois aujourd'hui, c'était ton maximum.")
+            }
+            limit.currentWeekly(f)?.let { w ->
+                val used = usedInRange(s, pkg, Day.weekStart(today), today) + appMsToday
+                val left = w * 60_000L - used
+                if (left <= 0) return Verdict.Block(BlockReason.WEEKLY, "Ton enveloppe de la semaine pour ${limit.label} (${fmtMin(w)}) est épuisée. Elle se recharge lundi.")
+                remaining = min(remaining, left)
+            }
+            limit.currentMonthly(f)?.let { m ->
+                val used = usedInRange(s, pkg, Day.monthStart(today), today) + appMsToday
+                val left = m * 60_000L - used
+                if (left <= 0) return Verdict.Block(BlockReason.MONTHLY, "Ton enveloppe du mois pour ${limit.label} (${fmtMin(m)}) est épuisée.")
+                remaining = min(remaining, left)
+            }
+        }
+
+        val p = s.program
+        if (distracting && p != null && s.settings.totalBudgetEnforced && p.calibrated) {
+            val b = ProgramEngine.budget(p)
+            val left = b * 60_000L - totalMsToday
+            if (left <= 0) return Verdict.Block(BlockReason.BUDGET, "Tu as atteint ton budget de ${fmtMin(b)} d'écran pour aujourd'hui. Les apps essentielles restent accessibles.")
+            remaining = min(remaining, left)
+        }
+        return if (remaining == Long.MAX_VALUE) Verdict.Allow else Verdict.Limited(remaining)
+    }
+
+    fun webVerdict(s: AppState, cat: WebCategory, msToday: Long, now: Long = System.currentTimeMillis()): Verdict {
+        if (now < s.focusUntil) return Verdict.Block(BlockReason.FOCUS, "${cat.emoji} ${cat.label} : en pause pendant ta session focus.")
+        activeSchedule(s, now)?.let { sc ->
+            return Verdict.Block(BlockReason.SCHEDULE, "${cat.emoji} ${cat.label} : en pause pendant « ${sc.name} » jusqu'à ${fmtClock(sc.end)}.")
+        }
+        val l = s.web.firstOrNull { it.category == cat && it.enabled } ?: return Verdict.Allow
+        val lim = l.current(ProgramEngine.factor(s.program))
+        if (lim == 0) return Verdict.Block(BlockReason.WEB, "Les sites « ${cat.label} » sont bloqués sur tous tes navigateurs.")
+        val left = lim * 60_000L - msToday
+        if (left <= 0) return Verdict.Block(BlockReason.WEB, "Tu as utilisé tes ${fmtMin(lim)} de ${cat.label.lowercase()} sur le web aujourd'hui.")
+        return Verdict.Limited(left)
+    }
+
+    /** Catégories à couper au niveau DNS (tous navigateurs et toutes apps). */
+    fun blockedWebCategories(s: AppState, now: Long = System.currentTimeMillis()): Set<WebCategory> {
+        if (now < s.focusUntil || activeSchedule(s, now) != null) {
+            return WebCategory.entries.filter { it != WebCategory.ACTUS }.toSet()
+        }
+        val f = ProgramEngine.factor(s.program)
+        val today = Day.of(now)
+        return s.web.filter { it.enabled }.filter { l ->
+            val lim = l.current(f)
+            val used = if (s.today.epochDay == today) s.today.webMs[l.category.name] ?: 0L else 0L
+            lim == 0 || used >= lim * 60_000L
+        }.map { it.category }.toSet()
+    }
+
+    // ---------------- Modifications des règles ----------------
+
+    private fun le(a: Int?, b: Int?): Boolean = when {
+        a == null -> b == null
+        b == null -> true
+        else -> a <= b
+    }
+
+    private fun leD(a: Double?, b: Double?): Boolean = when {
+        a == null -> b == null
+        b == null -> true
+        else -> a <= b
+    }
+
+    fun isStricter(new: AppLimit, old: AppLimit?): Boolean {
+        if (old == null) return true
+        return le(new.finalDaily, old.finalDaily) && le(new.finalOpens, old.finalOpens) &&
+            leD(new.weeklyDays, old.weeklyDays) && leD(new.monthlyDays, old.monthlyDays) &&
+            (new.intentionPause || !old.intentionPause)
+    }
+
+    private fun loosen(title: String, build: (PendingChange) -> PendingChange): EditResult {
+        val s = Store.value
+        val now = System.currentTimeMillis()
+        if (isStrict(s, now)) {
+            return EditResult.Refused("Mode Béton actif jusqu'au ${Day.dateTime(s.settings.strictUntil)}. Tes règles ne peuvent que se durcir d'ici là.")
+        }
+        val applyAt = now + s.profile.pace.increaseDelayHours * 3_600_000L
+        val change = build(PendingChange(UUID.randomUUID().toString(), now, applyAt, title))
+        Store.update { it.copy(pending = it.pending + change) }
+        return EditResult.Scheduled(applyAt)
+    }
+
+    fun submitAppLimit(new: AppLimit): EditResult {
+        val old = Store.value.limits.firstOrNull { it.pkg == new.pkg }
+        if (isStricter(new, old)) {
+            Store.update { s -> s.copy(limits = s.limits.filter { it.pkg != new.pkg } + new) }
+            return EditResult.Applied
+        }
+        return loosen("Assouplir ${new.label}") { it.copy(appLimit = new) }
+    }
+
+    fun submitRemoveApp(pkg: String, label: String): EditResult =
+        loosen("Retirer la limite de $label") { it.copy(removePkg = pkg) }
+
+    fun submitWebLimit(new: WebLimit): EditResult {
+        val old = Store.value.web.firstOrNull { it.category == new.category }
+        val stricter = old == null || !old.enabled ||
+            (new.enabled && new.finalDaily <= old.finalDaily)
+        if (stricter) {
+            Store.update { s -> s.copy(web = s.web.filter { it.category != new.category } + new) }
+            return EditResult.Applied
+        }
+        return loosen("Assouplir ${new.category.label} (web)") { it.copy(webLimit = new) }
+    }
+
+    fun submitSchedule(new: Schedule): EditResult {
+        val old = Store.value.schedules.firstOrNull { it.id == new.id }
+        val stricter = old == null || (new.enabled && new.copy(enabled = true) == old.copy(enabled = true))
+        if (stricter) {
+            Store.update { s -> s.copy(schedules = s.schedules.filter { it.id != new.id } + new) }
+            return EditResult.Applied
+        }
+        return loosen("Modifier « ${new.name} »") { it.copy(schedule = new) }
+    }
+
+    fun submitRemoveSchedule(sc: Schedule): EditResult {
+        if (!sc.enabled) {
+            Store.update { s -> s.copy(schedules = s.schedules.filter { it.id != sc.id }) }
+            return EditResult.Applied
+        }
+        return loosen("Supprimer « ${sc.name} »") { it.copy(removeScheduleId = sc.id) }
+    }
+
+    fun submitTotalBudget(enforced: Boolean): EditResult {
+        if (enforced) {
+            Store.update { it.copy(settings = it.settings.copy(totalBudgetEnforced = true)) }
+            return EditResult.Applied
+        }
+        return loosen("Ne plus bloquer au-delà du budget du jour") { it.copy(totalBudgetEnforced = false) }
+    }
+
+    fun submitRemoveEssential(pkg: String, label: String): EditResult {
+        // Retirer une app des essentielles la rend limitable : c'est plus strict.
+        Store.update { s -> s.copy(settings = s.settings.copy(essentials = s.settings.essentials - pkg)) }
+        return EditResult.Applied
+    }
+
+    fun submitAddEssential(pkg: String, label: String): EditResult {
+        val s = Store.value
+        val cat = app.declic.data.Services.usage.category(pkg)
+        if (cat.risk < 0.6 && s.limits.none { it.pkg == pkg }) {
+            Store.update { it.copy(settings = it.settings.copy(essentials = (it.settings.essentials + pkg).distinct())) }
+            return EditResult.Applied
+        }
+        return loosen("Rendre $label toujours accessible") { it.copy(addEssential = pkg) }
+    }
+
+    fun submitVpnOff(): EditResult = loosen("Couper le filtre web") { it.copy(vpnOff = true) }
+
+    fun submitStopProgram(): EditResult = loosen("Arrêter le programme") { it.copy(stopProgram = true) }
+
+    fun startStrict(days: Int) = Store.update { s ->
+        val until = System.currentTimeMillis() + days * 86_400_000L
+        s.copy(settings = s.settings.copy(strictUntil = maxOf(s.settings.strictUntil, until)))
+    }
+
+    fun startFocus(minutes: Int) = Store.update { s ->
+        val until = System.currentTimeMillis() + minutes * 60_000L
+        s.copy(focusUntil = maxOf(s.focusUntil, until))
+    }
+
+    /** Annuler un assouplissement en attente est toujours permis (c'est plus strict). */
+    fun cancelPending(id: String) = Store.update { s -> s.copy(pending = s.pending.filter { it.id != id }) }
+
+    fun applyDue(s: AppState, now: Long): AppState {
+        val (due, rest) = s.pending.partition { it.applyAt <= now }
+        if (due.isEmpty()) return s
+        var st = s.copy(pending = rest)
+        for (c in due) {
+            c.appLimit?.let { l -> st = st.copy(limits = st.limits.filter { it.pkg != l.pkg } + l) }
+            c.removePkg?.let { p -> st = st.copy(limits = st.limits.filter { it.pkg != p }) }
+            c.webLimit?.let { w -> st = st.copy(web = st.web.filter { it.category != w.category } + w) }
+            c.schedule?.let { sc -> st = st.copy(schedules = st.schedules.filter { it.id != sc.id } + sc) }
+            c.removeScheduleId?.let { id -> st = st.copy(schedules = st.schedules.filter { it.id != id }) }
+            c.totalBudgetEnforced?.let { b -> st = st.copy(settings = st.settings.copy(totalBudgetEnforced = b)) }
+            c.addEssential?.let { p ->
+                st = st.copy(settings = st.settings.copy(essentials = (st.settings.essentials + p).distinct()))
+            }
+            if (c.vpnOff) st = st.copy(settings = st.settings.copy(vpnWanted = false))
+            if (c.stopProgram) st = st.copy(program = null)
+        }
+        return st
+    }
+}

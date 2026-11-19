@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Déclic</string>
+    <string name="accessibility_description">Déclic utilise l\'accessibilité pour savoir quelle app est ouverte, appliquer tes limites, lire l\'adresse des sites dans ton navigateur et protéger tes réglages en Mode Béton. Aucune donnée ne quitte ton téléphone.</string>
+    <string name="admin_description">Empêche la désinstallation impulsive de Déclic pendant ton programme.</string>
+</resources>
