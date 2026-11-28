@@ -89,9 +89,6 @@ object Policy {
         now: Long = System.currentTimeMillis()
     ): Verdict {
         if (essential) return Verdict.Allow
-        if (pkg in VPN_APPS && s.settings.vpnWanted && isStrict(s, now)) {
-            return Verdict.Block(BlockReason.PROTECTION, "Ouvrir un autre VPN couperait ton filtre web (Android n'en accepte qu'un à la fois). En Mode Béton, les apps VPN restent fermées.")
-        }
         val limit = s.limits.firstOrNull { it.pkg == pkg }
         val f = ProgramEngine.factor(s.program)
         val distracting = limit != null || cat.risk >= 0.6

@@ -95,9 +95,18 @@ fun MeScreen() {
                 Honest("Le mode sans échec d'Android et un ordinateur avec ADB peuvent toujours contourner Déclic. Le but n'est pas d'être une prison, c'est de rendre la rechute assez pénible pour que tu n'y ailles pas.")
                 Honest("Le filtre web bloque des domaines entiers, pas des pages précises (pas de « YouTube oui, Shorts non »).")
                 Honest("Si un navigateur utilise un DNS chiffré personnalisé, seul le blocage par barre d'adresse fonctionne pour lui.")
-                Honest("Un seul VPN peut être actif à la fois sur Android.")
+                Honest("Android n'accepte qu'un VPN à la fois. Avec NordVPN ou autre, Déclic passe en mode compatible : blocage par barre d'adresse dans les navigateurs surveillés, autres navigateurs fermés, filtre réactivé quand ton VPN se coupe.")
                 Honest("Android ne garde qu'environ une semaine d'historique détaillé : Déclic construit le reste lui-même, jour après jour.")
             }
+        }
+
+        SectionTitle("🔧 Diagnostic", Modifier.padding(top = 14.dp))
+        DCard {
+            Text("Gardien : " + if (app.declic.service.GuardService.running) "actif ✅" else "inactif ⚠️", style = MaterialTheme.typography.bodySmall)
+            Text("Filtre web : " + if (app.declic.service.DnsVpnService.running) "actif ✅" else "coupé", style = MaterialTheme.typography.bodySmall)
+            Text("Dernier site lu : ${app.declic.service.GuardService.lastSeen}", style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(4.dp))
+            Text("Si un site bloqué s'affiche sans message, envoie une capture de cette carte.", style = Caption)
         }
 
         SectionTitle("⚙️ Programme", Modifier.padding(top = 14.dp))

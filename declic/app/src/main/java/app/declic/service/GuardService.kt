@@ -45,6 +45,24 @@ class GuardService : AccessibilityService() {
         var running = false
             private set
 
+        /** App au premier plan (lue par le filtre DNS). */
+        @Volatile
+        var foreground: String? = null
+            private set
+
+        /** Diagnostic : dernier site lu dans un navigateur. */
+        @Volatile
+        var lastSeen: String = "aucun site lu pour l'instant"
+            private set
+
+        @Volatile
+        private var instance: GuardService? = null
+
+        /** Appelé par le filtre DNS quand il coupe un domaine. */
+        fun onDnsBlocked(host: String, cat: WebCategory) {
+            instance?.let { g -> g.handler.post { g.showDnsBlock(host, cat) } }
+        }
+
         fun isEnabled(ctx: Context): Boolean {
             val enabled = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
             val cn = ComponentName(ctx, GuardService::class.java)
@@ -97,6 +115,7 @@ class GuardService : AccessibilityService() {
     private var lastUrlScan = 0L
     private var lastProtectScan = 0L
     private var nextCheck: Runnable? = null
+    private var webHostForMsg: String? = null
 
     private val tick = object : Runnable {
         override fun run() {
@@ -115,12 +134,14 @@ class GuardService : AccessibilityService() {
         super.onServiceConnected()
         Services.init(this)
         running = true
+        instance = this
         handler.removeCallbacks(tick)
         handler.postDelayed(tick, 20_000)
     }
 
     override fun onDestroy() {
         running = false
+        instance = null
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -163,6 +184,7 @@ class GuardService : AccessibilityService() {
         webHost = null
         val prev = currentPkg
         currentPkg = pkg
+        foreground = pkg
         nextCheck?.let { handler.removeCallbacks(it) }
         if (pkg == packageName || isLauncher(pkg)) return
 
@@ -188,6 +210,13 @@ class GuardService : AccessibilityService() {
         if (pkg == packageName || isLauncher(pkg)) return
         val s = Store.value
         val repo = Services.usage
+        // Mode compatible VPN : si le filtre web est coupé (NordVPN...), seuls les navigateurs
+        // dont Déclic sait lire l'adresse restent utilisables, sinon ce serait une porte de sortie.
+        if (s.settings.vpnWanted && !DnsVpnService.running && repo.isBrowser(pkg) && pkg !in URL_BARS && !isEssential(pkg)) {
+            if (newOpen) Store.addOpen(pkg, -1)
+            block(pkg, BlockReason.PROTECTION, "Ton filtre web est coupé (un autre VPN est sans doute actif). Dans ce mode, seuls les navigateurs que Déclic sait surveiller restent ouverts : Chrome, Firefox, Samsung Internet, Brave, Edge, Opera, DuckDuckGo...")
+            return
+        }
         val usage = repo.today()
         val cat = repo.category(pkg)
         val essential = isEssential(pkg)
@@ -312,7 +341,7 @@ class GuardService : AccessibilityService() {
 
     private fun inspect(pkg: String, force: Boolean) {
         val now = System.currentTimeMillis()
-        if (pkg in URL_BARS) {
+        if (isBrowserPkg(pkg)) {
             if (!force && now - lastUrlScan < 700) return
             lastUrlScan = now
             readHost(pkg)?.let { onHost(pkg, it) }
@@ -325,18 +354,55 @@ class GuardService : AccessibilityService() {
         }
     }
 
+    private fun isBrowserPkg(pkg: String) = pkg in URL_BARS || Services.usage.isBrowser(pkg)
+
+    private val URL_HINTS = listOf("url", "omnibox", "location", "address", "addressbar", "toolbar_title", "display_url")
+
+    /**
+     * Lit le domaine affiché dans la barre d'adresse. 1) identifiants connus, 2) recherche générique
+     * d'un champ "url/omnibox/location" (navigateurs inconnus, identifiants renommés par une mise à jour).
+     */
     private fun readHost(pkg: String): String? {
         val root = rootInActiveWindow ?: return null
         for (id in URL_BARS[pkg].orEmpty()) {
             val node = root.findAccessibilityNodeInfosByViewId(id)?.firstOrNull() ?: continue
             if (node.isFocused) return null // l'utilisateur est en train de taper
-            return DomainCatalog.hostFromUrlBar(node.text?.toString())
+            DomainCatalog.hostFromUrlBar(node.text?.toString())?.let { return it }
+        }
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var n = 0
+        while (queue.isNotEmpty() && n++ < 250) {
+            val node = queue.removeFirst()
+            val id = node.viewIdResourceName?.lowercase() ?: ""
+            if (id.isNotEmpty() && URL_HINTS.any { id.contains(it) } && !node.isFocused) {
+                DomainCatalog.hostFromUrlBar(node.text?.toString())?.let { return it }
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it) }
         }
         return null
     }
 
+    private var lastDnsBlock = 0L
+    private val dnsBlockedAt = HashMap<String, Long>()
+
+    /** Le filtre DNS a coupé un domaine : si l'utilisateur est dans un navigateur, on lui dit pourquoi. */
+    private fun showDnsBlock(host: String, cat: WebCategory) {
+        val fg = foreground ?: return
+        if (!isBrowserPkg(fg)) return
+        val now = System.currentTimeMillis()
+        val base = host.removePrefix("www.")
+        if (now - lastDnsBlock < 6_000 || now - (dnsBlockedAt[base] ?: 0L) < 20_000) return
+        lastDnsBlock = now
+        dnsBlockedAt[base] = now
+        val v = Policy.webVerdict(Store.value, cat, Store.webMsToday(cat))
+        val detail = (if (v is Verdict.Block) v.detail else "Les sites « ${cat.label} » sont coupés pour le moment.")
+        block(fg, BlockReason.WEB, "$base\n\n$detail", back = true)
+    }
+
     private fun onHost(pkg: String, host: String) {
         val cat = DomainCatalog.categoryOf(host)
+        lastSeen = "$host" + (cat?.let { " (${it.label})" } ?: "") + " dans ${Services.usage.label(pkg)}"
         if (host != webHost) {
             flushWeb()
             webHost = host
@@ -350,11 +416,12 @@ class GuardService : AccessibilityService() {
         val cat = webCat ?: return
         val running = if (webSince > 0) System.currentTimeMillis() - webSince else 0L
         val v = Policy.webVerdict(Store.value, cat, Store.webMsToday(cat) + running)
+        webHostForMsg = webHost
         if (v is Verdict.Block) {
             flushWeb()
             webCat = null
             webHost = null
-            block(pkg, v.reason, v.detail, back = true)
+            block(pkg, v.reason, "${webHostForMsg ?: ""}\n\n${v.detail}".trim(), back = true)
         }
     }
 

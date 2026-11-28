@@ -140,7 +140,10 @@ fun ProtectionPanel(compact: Boolean = false) {
             "🌐", "Filtre web (tous navigateurs)",
             "Coupe les catégories de sites bloquées dans Chrome, Firefox, Samsung et toutes les autres apps.",
             st.vpn, required = false,
-            okLabel = "Actif"
+            okLabel = "Actif",
+            extra = if (state.settings.vpnWanted && !st.vpn && app.declic.service.VpnWatch.otherVpnActive(ctx))
+                "Mode compatible VPN : un autre VPN (NordVPN...) est actif. Les sites restent bloqués dans les navigateurs surveillés, les autres navigateurs sont fermés. Le filtre revient quand tu coupes ton VPN. Le réactiver maintenant couperait ton autre VPN."
+            else null
         ) {
             if (st.vpn) {
                 showResult(ctx, Policy.submitVpnOff())

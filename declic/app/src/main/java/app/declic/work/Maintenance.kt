@@ -104,6 +104,8 @@ object Maintenance {
         val s = Store.value
         if (s.settings.vpnWanted && !DnsVpnService.running && VpnService.prepare(ctx) == null) {
             DnsVpnService.start(ctx)
+        } else if (s.settings.vpnWanted && !DnsVpnService.running) {
+            app.declic.service.VpnWatch.restore(ctx)
         } else if (!s.settings.vpnWanted && DnsVpnService.running) {
             DnsVpnService.stop(ctx)
         }

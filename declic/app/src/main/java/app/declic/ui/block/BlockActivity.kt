@@ -129,7 +129,14 @@ private fun BlockScreen(reason: BlockReason, detail: String, label: String, onHo
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(10.dp))
-            Text(detail, color = DC.TextDim, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
+            val parts = detail.split("\n\n", limit = 2)
+            if (reason == BlockReason.WEB && parts.size == 2 && parts[0].isNotBlank()) {
+                Text(parts[0], fontWeight = FontWeight.Bold, fontSize = 18.sp, color = DC.Coral, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(8.dp))
+                Text(parts[1], color = DC.TextDim, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
+            } else {
+                Text(detail.trim(), color = DC.TextDim, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
+            }
             Spacer(Modifier.height(28.dp))
             BreathingCircle(size = 170.dp, warm = warm)
             Spacer(Modifier.height(24.dp))

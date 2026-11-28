@@ -68,7 +68,7 @@ class DnsVpnService : VpnService() {
         // Un autre VPN (NordVPN, etc.) a pris la place : Android n'en autorise qu'un à la fois.
         app.declic.work.Notifier.alert(
             this, 3001, "Filtre web coupé",
-            "Un autre VPN vient de remplacer le filtre de Déclic. Le blocage par barre d'adresse continue, mais les sites ne sont plus coupés dans les autres apps. Réactive le filtre dans l'onglet Moi."
+            "Un autre VPN a pris la place du filtre (Android n'en accepte qu'un). Déclic passe en mode compatible : les sites restent bloqués dans les navigateurs, et le filtre se réactivera quand ton autre VPN sera coupé."
         )
         super.onRevoke()
     }
@@ -141,6 +141,7 @@ class DnsVpnService : VpnService() {
         val cat = DomainCatalog.categoryOf(name)
         if (cat != null && cat in blocked()) {
             write(Dns.udpReply(pkt, ihl, Dns.nxdomain(dns)))
+            if (name != null) GuardService.onDnsBlocked(name, cat)
             return
         }
         pool?.execute { forward(pkt, ihl, dns) }

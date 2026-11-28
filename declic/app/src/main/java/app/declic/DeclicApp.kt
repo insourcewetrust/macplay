@@ -11,5 +11,6 @@ class DeclicApp : Application() {
         Services.init(this)
         Notifier.createChannels(this)
         Maintenance.schedule(this)
+        app.declic.service.VpnWatch.register(this)
     }
 }
