@@ -227,6 +227,10 @@ data class DayRecord(
     /** Minutes web par catégorie (nom de WebCategory). */
     val web: Map<String, Int> = emptyMap(),
     val budget: Int? = null,
+    /** Ouvertures comptées par le gardien (renoncements exclus) : plus justes que celles d'Android. */
+    val guardOpens: Map<String, Int> = emptyMap(),
+    val pauses: Map<String, Int> = emptyMap(),
+    val renounced: Map<String, Int> = emptyMap(),
     val partial: Boolean = false,
     val precise: Boolean = true
 )
@@ -264,7 +268,10 @@ data class Today(
     val hostsMs: Map<String, Long> = emptyMap(),
     val blocks: Int = 0,
     val renounced: Int = 0,
-    val hiddenNotifs: Int = 0
+    val hiddenNotifs: Int = 0,
+    /** Pauses d'intention affichées / renoncements, par app. */
+    val pausesBy: Map<String, Int> = emptyMap(),
+    val renouncedBy: Map<String, Int> = emptyMap()
 )
 
 @Serializable
@@ -282,5 +289,6 @@ data class AppState(
     val today: Today = Today(),
     val focusUntil: Long = 0,
     val totalRenounced: Int = 0,
+    val totalPauses: Int = 0,
     val totalBlocks: Int = 0
 )

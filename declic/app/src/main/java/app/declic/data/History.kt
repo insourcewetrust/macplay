@@ -48,6 +48,9 @@ object History {
             hourly = u.hourlyMs.map { (it / 60_000L).toInt() },
             web = s.today.webMs.mapValues { (it.value / 60_000L).toInt() },
             budget = s.program?.let { ProgramEngine.budget(it) },
+            guardOpens = if (s.today.epochDay == today) s.today.opens else emptyMap(),
+            pauses = if (s.today.epochDay == today) s.today.pausesBy else emptyMap(),
+            renounced = if (s.today.epochDay == today) s.today.renouncedBy else emptyMap(),
             partial = true,
             precise = true
         )
@@ -59,6 +62,9 @@ object History {
                 val prev = map[d]
                 // On garde le budget et le web enregistrés pendant la journée.
                 map[d] = r.copy(
+                    guardOpens = r.guardOpens.ifEmpty { prev?.guardOpens ?: emptyMap() },
+                    pauses = r.pauses.ifEmpty { prev?.pauses ?: emptyMap() },
+                    renounced = r.renounced.ifEmpty { prev?.renounced ?: emptyMap() },
                     budget = r.budget ?: prev?.budget,
                     web = if (r.web.isEmpty()) prev?.web ?: emptyMap() else r.web
                 )

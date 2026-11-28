@@ -144,7 +144,8 @@ fun TodayScreen(usage: DayUsage, onOpenLimits: () -> Unit, onOpenProgress: () ->
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Card(Modifier.weight(1f), padding = 16.dp) {
-                StatCell("${usage.opens.filterKeys { it !in s.settings.excluded }.values.sum()}", "ouvertures aujourd'hui")
+                val guard = if (s.today.epochDay == today) s.today.opens.filterKeys { it !in s.settings.excluded }.values.sum() else 0
+                StatCell("${if (guard > 0) guard else usage.opens.filterKeys { it !in s.settings.excluded }.values.sum()}", "ouvertures aujourd'hui")
             }
             Card(Modifier.weight(1f), padding = 16.dp) {
                 StatCell(fmtMin(ProgramEngine.reclaimedMinutes(s)), "regagnées depuis le début", color = C.accent)

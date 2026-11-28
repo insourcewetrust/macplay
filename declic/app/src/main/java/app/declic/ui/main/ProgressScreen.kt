@@ -45,6 +45,9 @@ import app.declic.data.Store
 import app.declic.data.fmtMin
 import app.declic.logic.Badges
 import app.declic.logic.ProgramEngine
+import app.declic.logic.Stats
+import app.declic.ui.components.AppIcon
+import app.declic.ui.components.ListRow
 import app.declic.ui.components.Bars
 import app.declic.ui.components.Card
 import app.declic.ui.components.Group
@@ -128,6 +131,67 @@ fun ProgressScreen() {
             }
         }
         Spacer(Modifier.height(28.dp))
+
+        // Ouvertures
+        val tracked = s.limits.map { it.pkg }.toSet()
+        if (tracked.isNotEmpty()) {
+            Overline("Ouvertures des apps limitées", Modifier.padding(start = 4.dp, bottom = 10.dp))
+            Card {
+                val avg7 = Stats.avgPerDay(s, tracked, today - 7, today)
+                val prev7 = Stats.avgPerDay(s, tracked, today - 14, today - 7)
+                val base = s.limits.sumOf { it.baselineOpens }
+                val ren = Stats.renounce(s, today - 6, today)
+                Row {
+                    StatCell(avg7?.let { "%.0f".format(it) } ?: "-", "par jour en moyenne (7 j)", Modifier.weight(1f))
+                    val trend = when {
+                        avg7 != null && base > 0 -> ((avg7 / base - 1) * 100).toInt() to "vs ton départ ($base)"
+                        avg7 != null && prev7 != null && prev7 > 0 -> ((avg7 / prev7 - 1) * 100).toInt() to "vs semaine d'avant"
+                        else -> null
+                    }
+                    StatCell(
+                        trend?.let { (v, _) -> if (v <= 0) "−${-v} %" else "+$v %" } ?: "-",
+                        trend?.second ?: "évolution",
+                        Modifier.weight(1f),
+                        color = if ((trend?.first ?: 0) <= 0) C.accent else C.over
+                    )
+                    StatCell(ren.pct?.let { "$it %" } ?: "-", "de renoncements à la pause (7 j)", Modifier.weight(1f), color = C.accent)
+                }
+                Spacer(Modifier.height(20.dp))
+                val oDays = ((today - range + 1)..today).toList()
+                val oVals = Stats.series(s, oDays, tracked, today)
+                val oStep = when (range) { 7 -> 1; 14 -> 2; else -> 5 }
+                Bars(oVals, List(oVals.size) { null }, oDays.mapIndexed { i, d -> if ((oDays.size - 1 - i) % oStep == 0) Day.dow(d).take(3) else "" }, height = 110.dp, neutral = true)
+                if (ren.pauses > 0) {
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "Sur 7 jours, la pause s'est affichée ${ren.pauses} fois et tu as laissé tomber ${ren.renounced} fois. Les renoncements ne comptent pas comme des ouvertures.",
+                        style = MaterialTheme.typography.bodySmall, color = C.inkSoft
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Group(footer = "Moyenne sur 7 jours, comparée à ton point de départ.") {
+                s.limits.sortedBy { it.label.lowercase() }.forEachIndexed { i, l ->
+                    if (i > 0) Hairline(70.dp)
+                    val a = Stats.avgPerDay(s, setOf(l.pkg), today - 7, today)
+                    val todayN = if (s.today.epochDay == today) s.today.opens[l.pkg] ?: 0 else 0
+                    val r = Stats.renounce(s, today - 6, today, l.pkg)
+                    val sub = buildString {
+                        append("Aujourd'hui $todayN")
+                        if (a != null) append(", moyenne ${"%.1f".format(a)} par jour")
+                        if (l.baselineOpens > 0) append(", départ ${l.baselineOpens}")
+                        r.pct?.let { append(". Renonce $it %") }
+                    }
+                    val delta = if (a != null && l.baselineOpens > 0) ((a / l.baselineOpens - 1) * 100).toInt() else null
+                    ListRow(
+                        title = l.label, subtitle = sub,
+                        leading = { AppIcon(l.pkg, l.label, 36.dp) },
+                        trailingText = delta?.let { if (it <= 0) "−${-it} %" else "+$it %" },
+                        trailingColor = if ((delta ?: 0) <= 0) C.accent else C.over
+                    )
+                }
+            }
+        }
 
         // Programme
         if (p != null) {

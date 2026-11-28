@@ -47,7 +47,8 @@ class IntentionActivity : ComponentActivity() {
         const val EXTRA_PKG = "pkg"
         const val EXTRA_LABEL = "label"
         const val EXTRA_REMAINING = "remaining"
-        const val EXTRA_OPENS_LEFT = "opens_left"
+        const val EXTRA_OPEN_N = "open_n"
+        const val EXTRA_OPEN_MAX = "open_max"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,13 +58,14 @@ class IntentionActivity : ComponentActivity() {
         val pkg = intent.getStringExtra(EXTRA_PKG) ?: run { finish(); return }
         val label = intent.getStringExtra(EXTRA_LABEL) ?: ""
         val remaining = intent.getLongExtra(EXTRA_REMAINING, 0L)
-        val opensLeft = intent.getIntExtra(EXTRA_OPENS_LEFT, -1)
+        val openN = intent.getIntExtra(EXTRA_OPEN_N, -1)
+        val openMax = intent.getIntExtra(EXTRA_OPEN_MAX, -1)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = renounce()
+            override fun handleOnBackPressed() = renounce(pkg)
         })
         setContent {
             DeclicTheme {
-                IntentionScreen(pkg, label, remaining, opensLeft, onRenounce = { renounce() }, onContinue = {
+                IntentionScreen(pkg, label, remaining, openN, openMax, onRenounce = { renounce(pkg) }, onContinue = {
                     Gate.grant(pkg)
                     finishAndRemoveTask()
                 })
@@ -71,8 +73,8 @@ class IntentionActivity : ComponentActivity() {
         }
     }
 
-    private fun renounce() {
-        Store.countRenounce()
+    private fun renounce(pkg: String) {
+        Store.countRenounce(pkg)
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { startActivity(home) }
         finishAndRemoveTask()
@@ -80,16 +82,16 @@ class IntentionActivity : ComponentActivity() {
 }
 
 @Composable
-private fun IntentionScreen(pkg: String, label: String, remainingMs: Long, opensLeft: Int, onRenounce: () -> Unit, onContinue: () -> Unit) {
-    var countdown by remember { mutableIntStateOf(8) }
+private fun IntentionScreen(pkg: String, label: String, remainingMs: Long, openN: Int, openMax: Int, onRenounce: () -> Unit, onContinue: () -> Unit) {
+    var countdown by remember { mutableIntStateOf(3) }
     LaunchedEffect(Unit) { while (countdown > 0) { delay(1000); countdown-- } }
     val info = buildString {
-        if (remainingMs in 1 until Long.MAX_VALUE / 2) append("Il te reste ${fmtMs(remainingMs)} aujourd'hui")
-        if (opensLeft >= 0) {
-            if (isNotEmpty()) append(" et ") else append("Il te reste ")
-            append("$opensLeft ouverture${if (opensLeft > 1) "s" else ""}")
+        if (openMax > 0) append("Ce serait ton ouverture $openN sur $openMax aujourd'hui.")
+        else if (openN > 0) append("Ce serait ta ${openN}e ouverture aujourd'hui.")
+        if (remainingMs in 1 until Long.MAX_VALUE / 2) {
+            if (isNotEmpty()) append("\n")
+            append("Il te reste ${fmtMs(remainingMs)} de temps.")
         }
-        if (isNotEmpty()) append(".")
     }
     Column(
         Modifier.fillMaxSize().background(C.bg).statusBarsPadding().navigationBarsPadding().padding(horizontal = Gutter),

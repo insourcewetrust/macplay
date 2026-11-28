@@ -117,6 +117,8 @@ class GuardService : AccessibilityService() {
     private var nextCheck: Runnable? = null
     private var webHostForMsg: String? = null
     private var lastBlockPkg: String? = null
+    private val lastLeft = HashMap<String, Long>()
+    private var lastHop: String? = null
     private var lastBlockAt = 0L
 
     private val tick = object : Runnable {
@@ -185,20 +187,30 @@ class GuardService : AccessibilityService() {
         webCat = null
         webHost = null
         val prev = currentPkg
+        val now = System.currentTimeMillis()
+        prev?.let { lastLeft[it] = now }
         currentPkg = pkg
         foreground = pkg
         nextCheck?.let { handler.removeCallbacks(it) }
-        if (pkg == packageName || isLauncher(pkg)) return
+        if (pkg == packageName || isLauncher(pkg)) { lastHop = pkg; return }
 
-        val returningFromPause = prev == packageName && Gate.consume(pkg)
-        if (returningFromPause) {
+        // Retour après "Continuer" sur la pause : c'est là que l'ouverture compte.
+        if (prev == packageName && Gate.consume(pkg)) {
             sessionPassed = pkg
+            Store.addOpen(pkg, 1)
+            check(pkg, newOpen = false)
+            return
+        }
+        // Aller-retour éclair via une fenêtre système (permission, partage, assistant...) : même session.
+        val hop = lastHop
+        lastHop = pkg
+        val continuation = now - (lastLeft[pkg] ?: 0L) < 5_000 && hop != null && hop != packageName && !isLauncher(hop) && hop != pkg
+        if (continuation) {
             check(pkg, newOpen = false)
             return
         }
         sessionPassed = null
         if (pkg in Store.value.settings.excluded) return
-        Store.addOpen(pkg, 1)
         check(pkg, newOpen = true)
     }
 
@@ -215,14 +227,15 @@ class GuardService : AccessibilityService() {
         // Mode compatible VPN : si le filtre web est coupé (NordVPN...), seuls les navigateurs
         // dont Déclic sait lire l'adresse restent utilisables, sinon ce serait une porte de sortie.
         if (s.settings.vpnWanted && !DnsVpnService.running && repo.isBrowser(pkg) && pkg !in URL_BARS && !isEssential(pkg)) {
-            if (newOpen) Store.addOpen(pkg, -1)
             block(pkg, BlockReason.PROTECTION, "Ton filtre web est coupé (un autre VPN est sans doute actif). Dans ce mode, seuls les navigateurs que Déclic sait surveiller restent ouverts : Chrome, Firefox, Samsung Internet, Brave, Edge, Opera, DuckDuckGo...")
             return
         }
         val usage = repo.today()
         val cat = repo.category(pkg)
         val essential = isEssential(pkg)
-        val opens = Store.opensToday(pkg)
+        // Une nouvelle ouverture est évaluée comme si elle était déjà comptée, mais n'est enregistrée
+        // qu'une fois acceptée (pas bloquée, pas abandonnée à la pause).
+        val opens = Store.opensToday(pkg) + if (newOpen) 1 else 0
         val verdict = Policy.evaluateApp(
             s, pkg, cat,
             appMsToday = usage.appMs[pkg] ?: 0L,
@@ -231,33 +244,32 @@ class GuardService : AccessibilityService() {
             essential = essential
         )
         when (verdict) {
-            is Verdict.Block -> {
-                if (newOpen) Store.addOpen(pkg, -1)
-                block(pkg, verdict.reason, verdict.detail)
-            }
+            is Verdict.Block -> block(pkg, verdict.reason, verdict.detail)
             is Verdict.Limited -> {
                 scheduleRecheck(pkg, verdict.remainingMs)
                 warnIfClose(pkg, verdict.remainingMs)
-                if (newOpen) maybePause(pkg, verdict.remainingMs)
+                if (newOpen && !maybePause(pkg, verdict.remainingMs)) Store.addOpen(pkg, 1)
             }
-            Verdict.Allow -> Unit
+            Verdict.Allow -> if (newOpen && !maybePause(pkg, -1)) Store.addOpen(pkg, 1)
         }
     }
 
-    private fun maybePause(pkg: String, remainingMs: Long) {
+    /** Affiche la pause d'intention si l'app en a une. Retourne true si la pause est affichée. */
+    private fun maybePause(pkg: String, remainingMs: Long): Boolean {
         val s = Store.value
-        val limit = s.limits.firstOrNull { it.pkg == pkg } ?: return
-        if (!limit.intentionPause || sessionPassed == pkg) return
+        val limit = s.limits.firstOrNull { it.pkg == pkg } ?: return false
+        if (!limit.intentionPause || sessionPassed == pkg) return false
         val f = ProgramEngine.factor(s.program)
-        val opensMax = limit.currentOpens(f)
-        val opensLeft = opensMax?.let { (it - Store.opensToday(pkg)).coerceAtLeast(0) }
         val i = Intent(this, IntentionActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
             .putExtra(IntentionActivity.EXTRA_PKG, pkg)
             .putExtra(IntentionActivity.EXTRA_LABEL, limit.label)
             .putExtra(IntentionActivity.EXTRA_REMAINING, remainingMs)
-            .putExtra(IntentionActivity.EXTRA_OPENS_LEFT, opensLeft ?: -1)
-        runCatching { startActivity(i) }
+            .putExtra(IntentionActivity.EXTRA_OPEN_N, Store.opensToday(pkg) + 1)
+            .putExtra(IntentionActivity.EXTRA_OPEN_MAX, limit.currentOpens(f) ?: -1)
+        val ok = runCatching { startActivity(i) }.isSuccess
+        if (ok) Store.countPause(pkg)
+        return ok
     }
 
     private fun scheduleRecheck(pkg: String, remainingMs: Long) {

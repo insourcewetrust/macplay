@@ -117,7 +117,16 @@ object Store {
         s.copy(today = s.today.copy(blocks = s.today.blocks + 1), totalBlocks = s.totalBlocks + 1)
     }
 
-    fun countRenounce() = update { s ->
-        s.copy(today = s.today.copy(renounced = s.today.renounced + 1), totalRenounced = s.totalRenounced + 1)
+    fun countRenounce(pkg: String) = update { s ->
+        val t = s.today
+        s.copy(
+            today = t.copy(renounced = t.renounced + 1, renouncedBy = t.renouncedBy + (pkg to (t.renouncedBy[pkg] ?: 0) + 1)),
+            totalRenounced = s.totalRenounced + 1
+        )
+    }
+
+    fun countPause(pkg: String) = update { s ->
+        val t = s.today
+        s.copy(today = t.copy(pausesBy = t.pausesBy + (pkg to (t.pausesBy[pkg] ?: 0) + 1)), totalPauses = s.totalPauses + 1)
     }
 }
