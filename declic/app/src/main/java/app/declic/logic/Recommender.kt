@@ -34,7 +34,7 @@ data class Plan(
  */
 object Recommender {
 
-    private val neverLimit = setOf(AppCategory.PRODUCTIVITE, AppCategory.MUSIQUE)
+    private val neverLimit = setOf(AppCategory.PRODUCTIVITE, AppCategory.MUSIQUE, AppCategory.NAVIGATION)
 
     private fun goalBoost(goal: Goal, cat: AppCategory): Double = when (goal) {
         Goal.SOMMEIL -> when (cat) { AppCategory.VIDEO -> 1.3; AppCategory.SOCIAL -> 1.2; AppCategory.JEUX -> 1.15; else -> 1.0 }
@@ -63,7 +63,8 @@ object Recommender {
         return ceil(r).toInt().coerceIn(3, 16)
     }
 
-    fun build(p: Profile, r: Report, installed: List<InstalledApp>, today: Long): Plan {
+    fun build(p: Profile, r: Report, installedAll: List<InstalledApp>, today: Long, excluded: Set<String> = emptySet()): Plan {
+        val installed = installedAll.filter { it.pkg !in excluded }
         val calibrated = r.days >= 3
         val baseline = if (r.hasData) max(r.avgMinutes, 15) else p.estimatedMinutes
         val target = min(p.targetMinutes, baseline)
@@ -83,7 +84,7 @@ object Recommender {
         val stats: List<AppStat> = if (r.hasData) r.apps else estimateFromInstalled(p, installed, baseline)
 
         val scored = stats
-            .filter { it.category !in neverLimit }
+            .filter { it.category !in neverLimit && it.pkg !in excluded }
             .map { s ->
                 val sink = if (s.category in p.sinks) 1.4 else 1.0
                 val score = (s.avgMinutes + s.avgOpens * 0.8) * s.category.risk * boost(p, s.category) * sink

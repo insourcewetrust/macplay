@@ -38,24 +38,28 @@ data class Report(
 
 object Analyzer {
 
-    fun analyze(history: List<DayRecord>, repo: UsageRepository, today: Long, maxDays: Int = 14): Report {
+    fun analyze(history: List<DayRecord>, repo: UsageRepository, today: Long, maxDays: Int = 14, excluded: Set<String> = emptySet()): Report {
         val days = history.filter { !it.partial && it.epochDay >= today - maxDays && it.epochDay < today && it.totalMinutes > 0 }
         if (days.isEmpty()) {
             // Pas encore d'historique complet : on se sert de la journée en cours si elle est assez remplie.
             val partial = history.firstOrNull { it.epochDay == today && it.totalMinutes >= 30 } ?: return Report.EMPTY
-            return build(listOf(partial), repo, scaleToDay = true)
+            return build(listOf(partial), repo, scaleToDay = true, excluded)
         }
-        return build(days, repo, scaleToDay = false)
+        return build(days, repo, scaleToDay = false, excluded)
     }
 
-    private fun build(days: List<DayRecord>, repo: UsageRepository, scaleToDay: Boolean): Report {
+    /** Total d'une journée hors apps utilitaires. */
+    private fun total(d: DayRecord, ex: Set<String>): Int =
+        if (d.apps.isEmpty() || ex.isEmpty()) d.totalMinutes else d.apps.filterKeys { it !in ex }.values.sum()
+
+    private fun build(days: List<DayRecord>, repo: UsageRepository, scaleToDay: Boolean, excluded: Set<String>): Report {
         val n = days.size.toDouble()
         val scale = if (scaleToDay) {
             val h = java.time.LocalTime.now().hour.coerceAtLeast(8)
             (16.0 / (h - 7).coerceAtLeast(1)).coerceIn(1.0, 3.0)
         } else 1.0
 
-        val total = days.sumOf { it.totalMinutes } / n * scale
+        val total = days.sumOf { total(it, excluded) } / n * scale
         val minutesByApp = HashMap<String, Double>()
         val opensByApp = HashMap<String, Double>()
         days.forEach { d ->
@@ -64,7 +68,7 @@ object Analyzer {
         }
         val preciseDays = days.count { it.precise }.coerceAtLeast(1)
         val apps = minutesByApp.entries
-            .filter { it.key !in repo.ignored }
+            .filter { it.key !in repo.ignored && it.key !in excluded }
             .map { (p, m) ->
                 val avg = m / n * scale
                 AppStat(

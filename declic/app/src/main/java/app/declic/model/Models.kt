@@ -60,6 +60,7 @@ enum class AppCategory(val label: String, val emoji: String, val risk: Double) {
     NAVIGATEUR("Navigateurs", "🌐", 0.5),
     MESSAGERIE("Messagerie", "✉️", 0.35),
     MUSIQUE("Musique et audio", "🎧", 0.15),
+    NAVIGATION("GPS et transports", "🧭", 0.0),
     PRODUCTIVITE("Utilitaires et travail", "🛠️", 0.1),
     AUTRE("Autres", "📱", 0.3)
 }
@@ -211,7 +212,8 @@ data class PendingChange(
     val totalBudgetEnforced: Boolean? = null,
     val stopProgram: Boolean = false,
     val addEssential: String? = null,
-    val vpnOff: Boolean = false
+    val vpnOff: Boolean = false,
+    val addExcluded: String? = null
 )
 
 @Serializable
@@ -244,6 +246,8 @@ data class Settings(
     /** Mode Béton actif tant que now < strictUntil. */
     val strictUntil: Long = 0,
     val essentials: List<String> = emptyList(),
+    /** Apps utilitaires : jamais bloquées ET non comptées dans le temps d'écran (GPS, musique...). */
+    val excluded: List<String> = emptyList(),
     val vpnWanted: Boolean = false,
     val totalBudgetEnforced: Boolean = true,
     val morningHour: Int = 8,

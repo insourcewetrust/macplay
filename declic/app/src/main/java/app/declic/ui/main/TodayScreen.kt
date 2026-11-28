@@ -141,7 +141,7 @@ fun TodayScreen(usage: DayUsage, onOpenLimits: () -> Unit) {
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DCard(Modifier.weight(1f), padding = 14.dp) {
-                Stat("${usage.opens.values.sum()}", "ouvertures")
+                Stat("${usage.opens.filterKeys { it !in s.settings.excluded }.values.sum()}", "ouvertures")
             }
             DCard(Modifier.weight(1f), padding = 14.dp) {
                 Stat(fmtMin(ProgramEngine.reclaimedMinutes(s)), "regagnées", color = DC.Mint)

@@ -57,6 +57,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.declic.data.Day
+import app.declic.data.Exclusions
+import app.declic.data.InstalledApp
+import app.declic.data.Utilities
 import app.declic.data.History
 import app.declic.data.Services
 import app.declic.data.Store
@@ -99,8 +102,17 @@ import kotlinx.coroutines.withContext
 
 private enum class Page {
     WELCOME, NAME, GOALS, ESTIMATE, TARGET, SINKS, MOMENTS, TRIGGERS, SLEEP, PACE,
-    USAGE, ANALYSIS, REVEAL, PLAN, PROTECT, COMMIT
+    USAGE, ANALYSIS, EXCLUDE, REVEAL, PLAN, PROTECT, COMMIT
 }
+
+private data class ExclCandidate(
+    val pkg: String,
+    val label: String,
+    val category: AppCategory,
+    val minutes: Int,
+    val suggested: Boolean,
+    val reason: String
+)
 
 private class OnbState {
     var page by mutableStateOf(Page.WELCOME)
@@ -113,6 +125,10 @@ private class OnbState {
     val webSel = mutableStateMapOf<WebCategory, Boolean>()
     val schedSel = mutableStateMapOf<String, Boolean>()
     var strictDays by mutableIntStateOf(0)
+    var installed by mutableStateOf<List<InstalledApp>>(emptyList())
+    var rawReport by mutableStateOf<Report?>(null)
+    var candidates by mutableStateOf<List<ExclCandidate>>(emptyList())
+    val exclSel = mutableStateMapOf<String, Boolean>()
 
     fun next() {
         forward = true
@@ -171,6 +187,7 @@ fun OnboardingFlow() {
                     Page.PACE -> PacePage(st)
                     Page.USAGE -> UsagePage(st)
                     Page.ANALYSIS -> AnalysisPage(st)
+                    Page.EXCLUDE -> ExcludePage(st)
                     Page.REVEAL -> RevealPage(st)
                     Page.PLAN -> PlanPage(st)
                     Page.PROTECT -> ProtectPage(st)
@@ -518,25 +535,31 @@ private fun AnalysisPage(st: OnbState) {
     var i by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         val start = System.currentTimeMillis()
-        val result = withContext(Dispatchers.IO) {
+        val repo = Services.usage
+        val (raw, installed) = withContext(Dispatchers.IO) {
             runCatching { History.snapshot() }
-            val repo = Services.usage
-            val report = Analyzer.analyze(Store.value.history, repo, Day.today())
-            val installed = repo.launchableApps()
-            val plan = Recommender.build(st.profile, report, installed, Day.today())
-            Triple(report, Analyzer.insights(report, st.profile), plan)
+            Analyzer.analyze(Store.value.history, repo, Day.today()) to repo.launchableApps()
         }
         while (System.currentTimeMillis() - start < 3_600) {
             delay(900)
             i = (i + 1).coerceAtMost(steps.size - 1)
         }
-        st.report = result.first
-        st.insights = result.second
-        st.plan = result.third
-        st.limitSel.clear(); st.webSel.clear(); st.schedSel.clear()
-        result.third.limits.forEach { st.limitSel[it.item.pkg] = it.selected }
-        result.third.web.forEach { st.webSel[it.item.category] = it.selected }
-        result.third.schedules.forEach { st.schedSel[it.item.id] = it.selected }
+        st.rawReport = raw
+        st.installed = installed
+        val used = raw.apps.associate { it.pkg to it.avgMinutes }
+        st.candidates = installed.mapNotNull { a ->
+            val m = used[a.pkg] ?: 0
+            when {
+                Utilities.isUtility(a.pkg, a.category) ->
+                    ExclCandidate(a.pkg, a.label, a.category, m, true, Utilities.reason(a.pkg, a.category))
+                m > 0 && (a.category == AppCategory.PRODUCTIVITE || a.category == AppCategory.AUTRE) ->
+                    ExclCandidate(a.pkg, a.label, a.category, m, false, "Peu addictive. À toi de voir si c'est un outil ou du temps d'écran.")
+                else -> null
+            }
+        }.sortedWith(compareByDescending<ExclCandidate> { it.suggested }.thenByDescending { it.minutes }.thenBy { it.label.lowercase() })
+        st.exclSel.clear()
+        val already = Store.value.settings.excluded.toSet()
+        st.candidates.forEach { st.exclSel[it.pkg] = it.suggested || it.pkg in already }
         st.next()
     }
     Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -545,6 +568,80 @@ private fun AnalysisPage(st: OnbState) {
         AnimatedContent(targetState = i, label = "step") { k ->
             Text(steps[k], style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         }
+    }
+}
+
+/** Applique les exclusions choisies puis calcule le rapport et le plan sur le vrai temps d'écran. */
+private fun computePlan(st: OnbState) {
+    val excluded = st.candidates.filter { st.exclSel[it.pkg] == true }.map { it.pkg }
+    Exclusions.set(excluded)
+    val ex = excluded.toSet()
+    val repo = Services.usage
+    val report = Analyzer.analyze(Store.value.history, repo, Day.today(), excluded = ex)
+    val plan = Recommender.build(st.profile, report, st.installed, Day.today(), ex)
+    st.report = report
+    st.insights = Analyzer.insights(report, st.profile)
+    st.plan = plan
+    st.limitSel.clear(); st.webSel.clear(); st.schedSel.clear()
+    plan.limits.forEach { st.limitSel[it.item.pkg] = it.selected }
+    plan.web.forEach { st.webSel[it.item.category] = it.selected }
+    plan.schedules.forEach { st.schedSel[it.item.id] = it.selected }
+}
+
+@Composable
+private fun ExcludePage(st: OnbState) {
+    val suggested = st.candidates.filter { it.suggested }
+    val others = st.candidates.filter { !it.suggested }
+    val savedMin = st.candidates.filter { st.exclSel[it.pkg] == true }.sumOf { it.minutes }
+    PageScaffold(
+        "Ce qui ne compte pas",
+        "Suivre un GPS, lancer ta musique, téléphoner : ce n'est pas de la consommation d'écran. Ces apps ne seront ni comptées, ni bloquées.",
+        onNext = { computePlan(st); st.next() }
+    ) {
+        if (savedMin > 0) {
+            Pill("${fmtMin(savedMin)} par jour retirées de ton temps d'écran", DC.Mint)
+            Spacer(Modifier.height(16.dp))
+        }
+        if (suggested.isNotEmpty()) {
+            Text("✨ Recommandées", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                suggested.forEach { c -> ExclRow(st, c) }
+            }
+        }
+        if (others.isNotEmpty()) {
+            Spacer(Modifier.height(20.dp))
+            Text("Autres apps peu addictives que tu utilises", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                others.take(12).forEach { c -> ExclRow(st, c) }
+            }
+        }
+        if (st.candidates.isEmpty()) {
+            Text("Aucune app utilitaire repérée. Tu pourras en ajouter plus tard dans l'onglet Limites.", color = DC.TextDim)
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Les réseaux sociaux, vidéos, jeux et navigateurs ne peuvent pas être exclus ici : ce serait trop facile 😉", style = Caption)
+    }
+}
+
+@Composable
+private fun ExclRow(st: OnbState, c: ExclCandidate) {
+    val sel = st.exclSel[c.pkg] == true
+    SelectCard(sel, onClick = { st.exclSel[c.pkg] = !sel }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AppIcon(c.pkg, c.label, 36.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(c.label, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(
+                    "${c.category.emoji} ${c.category.label}" + if (c.minutes > 0) "  ·  ${fmtMin(c.minutes)}/jour" else "",
+                    style = Caption
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(c.reason, style = MaterialTheme.typography.bodySmall, color = DC.TextDim)
     }
 }
 

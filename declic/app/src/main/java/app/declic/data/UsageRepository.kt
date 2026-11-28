@@ -120,6 +120,8 @@ class UsageRepository(private val ctx: Context) {
         return u
     }
 
+    fun invalidate() { cache = null }
+
     fun day(epochDay: Long): DayUsage = compute(Day.start(epochDay), Day.start(epochDay + 1))
 
     /**
@@ -132,6 +134,7 @@ class UsageRepository(private val ctx: Context) {
         val realEnd = min(end, now)
         val events = runCatching { usm.queryEvents(start - 3 * 3_600_000L, realEnd) }.getOrNull()
             ?: return DayUsage.EMPTY
+        val excluded = Store.value.settings.excluded.toSet()
         val appMs = HashMap<String, Long>()
         val opens = HashMap<String, Int>()
         val hourly = LongArray(24)
@@ -147,6 +150,7 @@ class UsageRepository(private val ctx: Context) {
             val e = min(e0, realEnd)
             if (e <= s) return
             appMs[pkg] = (appMs[pkg] ?: 0L) + (e - s)
+            if (pkg in excluded) return
             var t = s
             while (t < e) {
                 val hourIdx = (((t - start) / 3_600_000L) % 24).toInt().coerceIn(0, 23)
@@ -198,7 +202,8 @@ class UsageRepository(private val ctx: Context) {
             }
         }
         if (cur != null) close(realEnd)
-        return DayUsage(appMs.values.sum(), appMs, opens, hourly, hasData)
+        val total = appMs.filterKeys { it !in excluded }.values.sum()
+        return DayUsage(total, appMs, opens, hourly, hasData)
     }
 
     /** Agrégat approximatif (sans ouvertures) pour les jours trop anciens pour les événements détaillés. */

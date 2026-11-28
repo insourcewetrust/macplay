@@ -15,7 +15,7 @@ object KnownApps {
             "com.lemon8.android", "com.zhiliaoapp.musically.go", "com.ninegag.android.app"
         ).forEach { put(it, AppCategory.SOCIAL) }
         listOf(
-            "com.google.android.youtube", "com.google.android.apps.youtube.music", "com.netflix.mediaclient",
+            "com.google.android.youtube", "com.netflix.mediaclient",
             "com.disney.disneyplus", "com.amazon.avod.thirdpartyclient", "tv.twitch.android.app",
             "com.canal.android.canal", "fr.francetv.pluzz", "tv.molotov.app", "com.dailymotion.dailymotion",
             "com.crunchyroll.crunchyroid", "com.wbd.stream", "com.cbs.ca", "com.apple.atve.androidtv.appletv",
@@ -67,7 +67,17 @@ object KnownApps {
         listOf(
             "com.spotify.music", "deezer.android.app", "com.soundcloud.android", "com.amazon.mp3",
             "com.audible.application", "fm.castbox.audiobook.radio.podcast"
+            , "com.google.android.apps.youtube.music", "com.apple.android.music", "com.qobuz.music",
+            "com.google.android.apps.podcasts", "fr.radiofrance.app", "com.radio.fmradio", "tunein.player",
+            "com.shazam.android", "com.sec.android.app.music", "com.miui.player"
         ).forEach { put(it, AppCategory.MUSIQUE) }
+        listOf(
+            "com.google.android.apps.maps", "com.waze", "com.citymapper.app.release", "com.here.app.maps",
+            "com.sygic.aura", "com.tranzmate", "com.fabernovel.ratp", "com.vsct.vsc.mobile.horaireetresa.android",
+            "com.ubercab", "com.bolt.android", "com.heetch", "com.google.android.apps.mapslite", "net.osmand",
+            "com.mappy.app", "com.coyotesystems.android", "fr.cityway.android_v2", "com.trainline.app",
+            "com.blablacar.android", "me.lyft.android", "org.mapsforge", "com.lime.android", "co.bird.android"
+        ).forEach { put(it, AppCategory.NAVIGATION) }
     }
 
     fun categoryOf(pkg: String, info: ApplicationInfo?): AppCategory {
@@ -79,7 +89,8 @@ object KnownApps {
                 ApplicationInfo.CATEGORY_SOCIAL -> return AppCategory.SOCIAL
                 ApplicationInfo.CATEGORY_NEWS -> return AppCategory.ACTUS
                 ApplicationInfo.CATEGORY_AUDIO -> return AppCategory.MUSIQUE
-                ApplicationInfo.CATEGORY_PRODUCTIVITY, ApplicationInfo.CATEGORY_MAPS -> return AppCategory.PRODUCTIVITE
+                ApplicationInfo.CATEGORY_MAPS -> return AppCategory.NAVIGATION
+                ApplicationInfo.CATEGORY_PRODUCTIVITY -> return AppCategory.PRODUCTIVITE
             }
             @Suppress("DEPRECATION")
             if (info.flags and ApplicationInfo.FLAG_IS_GAME != 0) return AppCategory.JEUX
@@ -160,5 +171,37 @@ object DomainCatalog {
         t = t.removePrefix("www.")
         if (!t.contains('.') || t.length < 4) return null
         return t
+    }
+}
+
+/**
+ * Apps "utilitaires" : on s'en sert écran allumé, mais ce n'est pas de la consommation d'écran
+ * (suivre un GPS, lancer sa musique, téléphoner, prendre une photo...). Déclic les propose
+ * à l'exclusion du temps d'écran.
+ */
+object Utilities {
+    private val knownUtility = setOf(
+        "com.google.android.dialer", "com.samsung.android.dialer", "com.android.dialer",
+        "com.google.android.GoogleCamera", "com.sec.android.app.camera", "com.android.camera", "com.android.camera2",
+        "com.google.android.deskclock", "com.sec.android.app.clockpackage", "com.android.deskclock",
+        "com.google.android.calculator", "com.sec.android.app.popupcalculator", "com.android.calculator2",
+        "com.google.android.calendar", "com.samsung.android.calendar",
+        "com.google.android.apps.authenticator2", "com.azure.authenticator", "com.android.settings",
+        "com.google.android.apps.walletnfcrel", "com.samsung.android.spay", "com.google.android.contacts",
+        "com.samsung.android.app.contacts", "com.google.android.keep", "com.sec.android.app.myfiles",
+        "com.google.android.apps.nbu.files", "com.android.vending", "com.google.android.apps.fitness",
+        "com.sec.android.app.shealth", "com.google.android.apps.translate", "com.google.android.apps.docs.editors.docs"
+    )
+
+    fun isUtility(pkg: String, cat: AppCategory): Boolean =
+        cat == AppCategory.NAVIGATION || cat == AppCategory.MUSIQUE || pkg in knownUtility
+
+    fun reason(pkg: String, cat: AppCategory): String = when {
+        cat == AppCategory.NAVIGATION -> "Te guider sur la route, ce n'est pas du temps d'écran."
+        cat == AppCategory.MUSIQUE -> "Lancer ta musique ou un podcast prend quelques secondes, l'écran n'est pas le but."
+        pkg.contains("dialer") -> "Les appels ne sont pas de la consommation d'écran."
+        pkg.contains("camera", true) -> "Prendre une photo, c'est vivre le moment."
+        pkg.contains("clock") || pkg.contains("calendar") || pkg.contains("calculator") -> "Un outil, pas un piège."
+        else -> "App utilitaire."
     }
 }

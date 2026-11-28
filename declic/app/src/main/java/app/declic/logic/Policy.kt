@@ -255,6 +255,24 @@ object Policy {
 
     fun submitVpnOff(): EditResult = loosen("Couper le filtre web") { it.copy(vpnOff = true) }
 
+    /** Exclure une app du temps d'écran : immédiat pour une app utilitaire, délai de réflexion sinon. */
+    fun submitExclude(pkg: String, label: String): EditResult {
+        val s = Store.value
+        val cat = app.declic.data.Services.usage.category(pkg)
+        val safe = (app.declic.data.Utilities.isUtility(pkg, cat) || cat.risk < 0.6) && s.limits.none { it.pkg == pkg }
+        if (safe) {
+            app.declic.data.Exclusions.set(s.settings.excluded + pkg)
+            return EditResult.Applied
+        }
+        return loosen("Ne plus compter $label dans le temps d'écran") { it.copy(addExcluded = pkg) }
+    }
+
+    /** Recompter une app est plus strict : toujours immédiat. */
+    fun submitInclude(pkg: String): EditResult {
+        app.declic.data.Exclusions.set(Store.value.settings.excluded - pkg)
+        return EditResult.Applied
+    }
+
     fun submitStopProgram(): EditResult = loosen("Arrêter le programme") { it.copy(stopProgram = true) }
 
     fun startStrict(days: Int) = Store.update { s ->
@@ -285,6 +303,11 @@ object Policy {
                 st = st.copy(settings = st.settings.copy(essentials = (st.settings.essentials + p).distinct()))
             }
             if (c.vpnOff) st = st.copy(settings = st.settings.copy(vpnWanted = false))
+            c.addExcluded?.let { p ->
+                st = app.declic.data.Exclusions.recount(
+                    st.copy(settings = st.settings.copy(excluded = (st.settings.excluded + p).distinct()))
+                )
+            }
             if (c.stopProgram) st = st.copy(program = null)
         }
         return st

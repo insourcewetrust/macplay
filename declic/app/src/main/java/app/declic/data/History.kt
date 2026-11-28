@@ -2,6 +2,7 @@ package app.declic.data
 
 import android.content.Context
 import app.declic.logic.ProgramEngine
+import app.declic.model.AppState
 import app.declic.model.DayRecord
 
 object Services {
@@ -63,7 +64,7 @@ object History {
                 )
             }
             val list = map.values.filter { it.epochDay > today - KEEP_DAYS }.sortedBy { it.epochDay }
-            st.copy(history = list)
+            Exclusions.recount(st.copy(history = list))
         }
     }
 
@@ -96,5 +97,21 @@ object History {
             partial = false,
             precise = false
         )
+    }
+}
+
+/** Gestion des apps utilitaires exclues du temps d'écran. */
+object Exclusions {
+    /** Recalcule les totaux de l'historique quand la liste des exclusions change. */
+    fun recount(s: AppState): AppState {
+        val ex = s.settings.excluded.toSet()
+        return s.copy(history = s.history.map { r ->
+            if (r.apps.isEmpty()) r else r.copy(totalMinutes = r.apps.filterKeys { it !in ex }.values.sum())
+        })
+    }
+
+    fun set(list: List<String>) {
+        Store.update { recount(it.copy(settings = it.settings.copy(excluded = list.distinct()))) }
+        Services.usage.invalidate()
     }
 }

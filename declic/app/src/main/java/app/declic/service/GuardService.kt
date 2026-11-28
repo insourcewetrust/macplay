@@ -171,13 +171,14 @@ class GuardService : AccessibilityService() {
             return
         }
         sessionPassed = null
+        if (pkg in Store.value.settings.excluded) return
         Store.addOpen(pkg, 1)
         check(pkg, newOpen = true)
     }
 
     private fun isEssential(pkg: String): Boolean {
         val s = Store.value
-        return pkg in s.settings.essentials || pkg == packageName || isLauncher(pkg) ||
+        return pkg in s.settings.essentials || pkg in s.settings.excluded || pkg == packageName || isLauncher(pkg) ||
             pkg == "com.android.settings"
     }
 

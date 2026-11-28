@@ -66,6 +66,7 @@ fun LimitsScreen(usage: DayUsage) {
     var newSched by remember { mutableStateOf(false) }
     var strict by remember { mutableStateOf(false) }
     var essentials by remember { mutableStateOf(false) }
+    var excludedOpen by remember { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -226,6 +227,18 @@ fun LimitsScreen(usage: DayUsage) {
             }
         }
 
+        // Utilitaires exclues du temps d'écran
+        SectionTitle("🧭 Ne comptent pas", Modifier.padding(top = 14.dp), action = "Gérer", onAction = { excludedOpen = true })
+        DCard(onClick = { excludedOpen = true }) {
+            Text(
+                s.settings.excluded.take(8).joinToString(", ") { Services.usage.label(it) }.ifBlank { "Aucune app exclue" } +
+                    if (s.settings.excluded.size > 8) "..." else "",
+                color = DC.TextDim
+            )
+            Spacer(Modifier.height(4.dp))
+            Text("GPS, musique, appels... : ni comptées dans ton temps d'écran, ni bloquées.", style = Caption)
+        }
+
         // Essentielles
         SectionTitle("✅ Toujours accessibles", Modifier.padding(top = 14.dp), action = "Gérer", onAction = { essentials = true })
         DCard {
@@ -247,6 +260,7 @@ fun LimitsScreen(usage: DayUsage) {
     if (newSched) ScheduleSheet(null) { newSched = false }
     if (strict) StrictSheet { strict = false }
     if (essentials) EssentialsSheet { essentials = false }
+    if (excludedOpen) ExcludedSheet { excludedOpen = false }
 }
 
 fun delayLabel(h: Int) = if (h >= 48) "${h / 24} jours" else "$h h"
@@ -288,6 +302,60 @@ private fun EssentialsSheet(onDismiss: () -> Unit) {
     }
     if (adding) AppPickerSheet(
         onPick = { a -> adding = false; showResult(ctx, Policy.submitAddEssential(a.pkg, a.label)) },
+        onDismiss = { adding = false }
+    )
+}
+
+@Composable
+private fun ExcludedSheet(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val s by Store.state.collectAsStateWithLifecycle()
+    var adding by remember { mutableStateOf(false) }
+    val suggestions by androidx.compose.runtime.produceState<List<app.declic.data.InstalledApp>>(emptyList(), s.settings.excluded) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            Services.usage.launchableApps().filter { a ->
+                a.pkg !in s.settings.excluded && s.limits.none { it.pkg == a.pkg } &&
+                    app.declic.data.Utilities.isUtility(a.pkg, a.category)
+            }
+        }
+    }
+    DSheet(onDismiss) {
+        Text("🧭 Apps qui ne comptent pas", style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(6.dp))
+        Text("Elles ne sont ni comptées dans ton temps d'écran, ni bloquées. Exclure une app à risque passe par ton délai de réflexion.", style = Caption)
+        if (suggestions.isNotEmpty()) {
+            Spacer(Modifier.height(16.dp))
+            Text("✨ Suggestions", fontWeight = FontWeight.Bold)
+            suggestions.forEach { a ->
+                Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AppIcon(a.pkg, a.label, 36.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(a.label)
+                        Text(app.declic.data.Utilities.reason(a.pkg, a.category), style = Caption)
+                    }
+                    Text("Exclure", color = DC.Mint, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickableNoRipple { showResult(ctx, Policy.submitExclude(a.pkg, a.label)) })
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Exclues", fontWeight = FontWeight.Bold)
+        if (s.settings.excluded.isEmpty()) Text("Aucune pour l'instant.", style = Caption)
+        s.settings.excluded.forEach { pkg ->
+            val label = Services.usage.label(pkg)
+            Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                AppIcon(pkg, label, 36.dp)
+                Spacer(Modifier.width(12.dp))
+                Text(label, modifier = Modifier.weight(1f))
+                Text("Recompter", color = DC.Coral, modifier = Modifier.clickableNoRipple { showResult(ctx, Policy.submitInclude(pkg)) })
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        PrimaryButton("Ajouter une autre app") { adding = true }
+    }
+    if (adding) AppPickerSheet(
+        onPick = { a -> adding = false; showResult(ctx, Policy.submitExclude(a.pkg, a.label)) },
         onDismiss = { adding = false }
     )
 }
