@@ -60,6 +60,22 @@ object Policy {
 
     fun isStrict(s: AppState, now: Long = System.currentTimeMillis()) = now < s.settings.strictUntil
 
+    /** Moment où un blocage se lève (null = pas de fin pendant le programme). */
+    fun blockedUntil(s: AppState, r: BlockReason, now: Long = System.currentTimeMillis()): Long? {
+        val today = Day.of(now)
+        return when (r) {
+            BlockReason.DAILY, BlockReason.OPENS, BlockReason.BUDGET -> Day.start(today + 1)
+            BlockReason.WEEKLY -> Day.start(Day.weekStart(today) + 7)
+            BlockReason.MONTHLY -> Day.start(java.time.LocalDate.ofEpochDay(today).plusMonths(1).withDayOfMonth(1).toEpochDay())
+            BlockReason.FOCUS -> s.focusUntil
+            BlockReason.SCHEDULE -> activeSchedule(s, now)?.let { sc ->
+                val endToday = Day.start(today) + sc.end * 60_000L
+                if (endToday > now) endToday else endToday + 86_400_000L
+            }
+            else -> null
+        }
+    }
+
     fun activeSchedule(s: AppState, now: Long = System.currentTimeMillis()): Schedule? {
         val minute = Day.minuteOfDay()
         val today = Day.of(now)

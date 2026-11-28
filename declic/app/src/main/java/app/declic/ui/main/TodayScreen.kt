@@ -236,6 +236,7 @@ private fun StatusLine(s: AppState) {
     val now = System.currentTimeMillis()
     val sched = Policy.activeSchedule(s, now)
     val items = buildList {
+        if (s.today.epochDay == Day.today() && s.today.hiddenNotifs > 0) add("${s.today.hiddenNotifs} notification${if (s.today.hiddenNotifs > 1) "s" else ""} d'apps bloquées mise${if (s.today.hiddenNotifs > 1) "s" else ""} en sommeil")
         if (now < s.focusUntil) add("Session focus jusqu'à ${Day.dateTime(s.focusUntil).substringAfter("à ")}")
         if (sched != null) add("${sched.name} jusqu'à ${fmtClock(sched.end)}")
         if (Policy.isStrict(s, now)) add("Mode Béton encore ${fmtDuration(s.settings.strictUntil - now)}")

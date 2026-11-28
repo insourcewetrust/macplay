@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
@@ -160,53 +162,53 @@ private fun BlockScreen(reason: BlockReason, detail: String, label: String, pkg:
     val body = (if (host != null) parts[1] else detail).trim()
     val showApp = pkg.isNotBlank() && reason != BlockReason.WEB && reason != BlockReason.PROTECTION
 
-    Column(
-        Modifier.fillMaxSize().background(C.bg).statusBarsPadding().navigationBarsPadding().padding(horizontal = Gutter)
-    ) {
-        Spacer(Modifier.height(48.dp))
-        Box {
-            if (showApp) AppIcon(pkg, label, 64.dp) else IconTile(Ico.reason(reason), C.ink, C.surfaceAlt, 64.dp)
-            if (showApp) {
-                Box(
-                    Modifier.offset(x = 46.dp, y = 46.dp).size(28.dp).clip(CircleShape).background(C.ink),
-                    contentAlignment = Alignment.Center
-                ) { Icon(Icons.Rounded.Lock, null, tint = C.bg, modifier = Modifier.size(15.dp)) }
-            }
-        }
-        Spacer(Modifier.height(28.dp))
-        Overline(reason.title)
-        Spacer(Modifier.height(10.dp))
-        Text(headline(reason, label), style = MaterialTheme.typography.headlineLarge)
-        if (host != null) {
-            Spacer(Modifier.height(14.dp))
-            Tag(host, C.over, C.overSoft)
-        }
-        Spacer(Modifier.height(14.dp))
-        Text(body, style = MaterialTheme.typography.bodyLarge, color = C.inkSoft)
-
-        Spacer(Modifier.height(32.dp))
-        AnimatedVisibility(visible, enter = fadeIn(tween(600)) + slideInVertically(tween(600)) { it / 6 }) {
-            Column {
-                Group("Plutôt que ça") {
-                    alts.forEachIndexed { i, (icon, t) ->
-                        if (i > 0) Hairline(66.dp)
-                        ListRow(t, icon = icon, iconTint = C.accent, iconBg = C.accentSoft)
-                    }
+    Column(Modifier.fillMaxSize().background(C.bg).statusBarsPadding().navigationBarsPadding()) {
+        // Contenu défilable : le bouton de sortie reste TOUJOURS visible en bas, quelle que soit la taille de l'écran.
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Gutter)) {
+            Spacer(Modifier.height(32.dp))
+            Box {
+                if (showApp) AppIcon(pkg, label, 56.dp) else IconTile(Ico.reason(reason), C.ink, C.surfaceAlt, 56.dp)
+                if (showApp) {
+                    Box(
+                        Modifier.offset(x = 40.dp, y = 40.dp).size(26.dp).clip(CircleShape).background(C.ink),
+                        contentAlignment = Alignment.Center
+                    ) { Icon(Icons.Rounded.Lock, null, tint = C.bg, modifier = Modifier.size(14.dp)) }
                 }
-                Text("« $quote »", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 4.dp))
+            }
+            Spacer(Modifier.height(24.dp))
+            Overline(reason.title)
+            Spacer(Modifier.height(8.dp))
+            Text(headline(reason, label), style = MaterialTheme.typography.headlineMedium)
+            if (host != null) {
+                Spacer(Modifier.height(12.dp))
+                Tag(host, C.over, C.overSoft)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(body, style = MaterialTheme.typography.bodyLarge, color = C.inkSoft)
+            Spacer(Modifier.height(28.dp))
+            AnimatedVisibility(visible, enter = fadeIn(tween(600)) + slideInVertically(tween(600)) { it / 6 }) {
+                Column {
+                    Group("Plutôt que ça") {
+                        alts.forEachIndexed { i, (icon, t) ->
+                            if (i > 0) Hairline(66.dp)
+                            ListRow(t, icon = icon, iconTint = C.accent, iconBg = C.accentSoft)
+                        }
+                    }
+                    Text("« $quote »", style = MaterialTheme.typography.bodyLarge, color = C.inkSoft, modifier = Modifier.padding(horizontal = 4.dp))
+                    Spacer(Modifier.height(16.dp))
+                }
             }
         }
-
-        Spacer(Modifier.weight(1f))
-        val st = ProgramEngine.streak(s, Day.today())
-        Text(
-            buildString {
-                append("${s.today.blocks} tentative${if (s.today.blocks > 1) "s" else ""} bloquée${if (s.today.blocks > 1) "s" else ""} aujourd'hui")
-                if (st > 0) append(", série de $st jour${if (st > 1) "s" else ""}")
-            },
-            style = MaterialTheme.typography.bodySmall, color = C.inkSoft, modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)
-        )
-        PrimaryButton(if (countdown > 0) "Respire  ·  $countdown" else "Retour à l'accueil", enabled = countdown == 0, onClick = onHome)
-        Spacer(Modifier.height(16.dp))
+        Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
+            val st = ProgramEngine.streak(s, Day.today())
+            Text(
+                buildString {
+                    append("${s.today.blocks} tentative${if (s.today.blocks > 1) "s" else ""} bloquée${if (s.today.blocks > 1) "s" else ""} aujourd'hui")
+                    if (st > 0) append(", série de $st jour${if (st > 1) "s" else ""}")
+                },
+                style = MaterialTheme.typography.bodySmall, color = C.inkSoft, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
+            )
+            PrimaryButton(if (countdown > 0) "Respire  ·  $countdown" else "Retour à l'accueil", enabled = countdown == 0, onClick = onHome)
+        }
     }
 }

@@ -116,6 +116,8 @@ class GuardService : AccessibilityService() {
     private var lastProtectScan = 0L
     private var nextCheck: Runnable? = null
     private var webHostForMsg: String? = null
+    private var lastBlockPkg: String? = null
+    private var lastBlockAt = 0L
 
     private val tick = object : Runnable {
         override fun run() {
@@ -281,8 +283,15 @@ class GuardService : AccessibilityService() {
     private fun block(pkg: String, reason: BlockReason, detail: String, back: Boolean = false) {
         // Pas de retour à l'accueil pour les apps : ça déclencherait le mode réduit (PiP) de YouTube & co.
         // On recouvre l'app directement, sans "action utilisateur", ce qui empêche l'entrée en PiP.
+        // Anti-boucle : une app qui envoie encore des événements derrière l'écran de blocage
+        // ne doit pas le relancer (ni gonfler le compteur) en boucle.
+        val now = System.currentTimeMillis()
+        if (pkg == lastBlockPkg && now - lastBlockAt < 4_000) return
+        lastBlockPkg = pkg
+        lastBlockAt = now
         if (back) performGlobalAction(GLOBAL_ACTION_BACK)
         Store.countBlock()
+        handler.post { NotifService.sweep() }
         val i = Intent(this, BlockActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
             .putExtra(BlockActivity.EXTRA_REASON, reason.name)

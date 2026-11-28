@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -50,7 +51,8 @@ data class PermStatus(
     val accessibility: Boolean,
     val notifications: Boolean,
     val vpn: Boolean,
-    val admin: Boolean
+    val admin: Boolean,
+    val notifListener: Boolean
 )
 
 fun permStatus(ctx: Context): PermStatus = PermStatus(
@@ -59,7 +61,8 @@ fun permStatus(ctx: Context): PermStatus = PermStatus(
     notifications = Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
     vpn = Store.value.settings.vpnWanted && VpnService.prepare(ctx) == null,
-    admin = AdminReceiver.isActive(ctx)
+    admin = AdminReceiver.isActive(ctx),
+    notifListener = app.declic.service.NotifService.isEnabled(ctx)
 )
 
 fun openUsageSettings(ctx: Context) {
@@ -108,7 +111,7 @@ fun ProtectionPanel(showAdmin: Boolean = true) {
     val compat = state.settings.vpnWanted && !st.vpn && otherVpn
 
     Column {
-        Group(footer = if (!st.accessibility) "Option grisée ? Infos de l'appli Déclic, menu en haut à droite, « Autoriser les paramètres restreints »." else null) {
+        Group(footer = if (!st.accessibility || !st.notifListener) "Option grisée ? Infos de l'appli Déclic, menu en haut à droite, « Autoriser les paramètres restreints »." else null) {
             PermRow(Icons.Rounded.Accessibility, "Gardien Déclic", "Applique tes limites et bloque apps et sites", st.accessibility, required = true) {
                 openAccessibilitySettings(ctx)
             }
@@ -119,6 +122,12 @@ fun ProtectionPanel(showAdmin: Boolean = true) {
             Hairline(68.dp)
             PermRow(Icons.Rounded.Notifications, "Notifications", "Bilans et alertes de fin de temps", st.notifications) {
                 if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            Hairline(68.dp)
+            PermRow(Icons.Rounded.NotificationsOff, "Notifications des apps bloquées", "Mises en sommeil jusqu'à ce que l'app soit de nouveau accessible", st.notifListener) {
+                runCatching {
+                    ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
             }
             Hairline(68.dp)
             PermRow(

@@ -263,7 +263,8 @@ data class Today(
     val webMs: Map<String, Long> = emptyMap(),
     val hostsMs: Map<String, Long> = emptyMap(),
     val blocks: Int = 0,
-    val renounced: Int = 0
+    val renounced: Int = 0,
+    val hiddenNotifs: Int = 0
 )
 
 @Serializable
