@@ -67,7 +67,7 @@ fun summarize(s: AppState, l: AppLimit, usage: DayUsage): AppSummary {
         opensG != null -> "${(opensG.limit - opensG.used).coerceAtLeast(0)} ouvertures"
         else -> "Libre"
     }
-    val opensLeft = opensG?.let { (it.limit - it.used).coerceAtLeast(0) }
+    val opensLeft: Int? = opensG?.let { (it.limit - it.used).coerceAtLeast(0).toInt() }
     val line = when {
         opensLeft == 0 -> "Dernière ouverture du jour en cours"
         remaining != null && (binding == null || remaining < binding.leftMs - 30_000L) -> "Limité par ton budget d'écran du jour"
