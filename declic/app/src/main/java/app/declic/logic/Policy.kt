@@ -4,6 +4,7 @@ import app.declic.data.Day
 import app.declic.data.Store
 import app.declic.data.fmtClock
 import app.declic.data.fmtMin
+import app.declic.data.fmtMs
 import app.declic.model.AppCategory
 import app.declic.model.AppLimit
 import app.declic.model.AppState
@@ -78,6 +79,65 @@ object Policy {
     private fun usedInRange(s: AppState, pkg: String, fromDay: Long, today: Long): Long =
         s.history.filter { it.epochDay in fromDay until today }.sumOf { (it.apps[pkg] ?: 0).toLong() } * 60_000L
 
+    /** Les enveloppes ne comptent jamais l'usage d'avant l'engagement. */
+    private fun countFrom(s: AppState, periodStart: Long): Long {
+        val c = if (s.settings.committedAt > 0) Day.of(s.settings.committedAt) else periodStart
+        return maxOf(periodStart, c)
+    }
+
+    data class Envelope(val usedMs: Long, val limitMs: Long, val prorated: Boolean)
+
+    /** Enveloppe de la semaine, au prorata des jours restants si l'engagement date de cette semaine. */
+    fun weekEnvelope(s: AppState, l: AppLimit, f: Double, today: Long, appMsToday: Long): Envelope? {
+        val w = l.currentWeekly(f) ?: return null
+        val ws = Day.weekStart(today)
+        val from = countFrom(s, ws)
+        val active = (ws + 7 - from).coerceIn(1, 7)
+        return Envelope(usedInRange(s, l.pkg, from, today) + appMsToday, w * 60_000L * active / 7, active < 7)
+    }
+
+    fun monthEnvelope(s: AppState, l: AppLimit, f: Double, today: Long, appMsToday: Long): Envelope? {
+        val m = l.currentMonthly(f) ?: return null
+        val ms = Day.monthStart(today)
+        val len = java.time.LocalDate.ofEpochDay(today).lengthOfMonth().toLong()
+        val from = countFrom(s, ms)
+        val active = (ms + len - from).coerceIn(1, len)
+        return Envelope(usedInRange(s, l.pkg, from, today) + appMsToday, m * 60_000L * active / len, active < len)
+    }
+
+    /** Une jauge affichable : ce qui est consommé, la limite, et quand ça se recharge. */
+    data class Gauge(val label: String, val used: Long, val limit: Long, val isCount: Boolean, val reset: String) {
+        val ratio: Float get() = if (limit <= 0) 1f else used.toFloat() / limit
+        val exhausted: Boolean get() = used >= limit
+        val leftMs: Long get() = limit - used
+    }
+
+    fun gauges(s: AppState, l: AppLimit, appMsToday: Long, opensToday: Int, today: Long = Day.today()): List<Gauge> {
+        val f = ProgramEngine.factor(s.program)
+        val out = mutableListOf<Gauge>()
+        l.currentDaily(f)?.takeIf { it > 0 }?.let { out += Gauge("Aujourd'hui", appMsToday, it * 60_000L, false, "demain") }
+        l.currentOpens(f)?.let { out += Gauge("Ouvertures", opensToday.toLong(), it.toLong(), true, "demain") }
+        if (l.currentDaily(f) != 0) {
+            weekEnvelope(s, l, f, today, appMsToday)?.let { out += Gauge("Semaine", it.usedMs, it.limitMs, false, "lundi") }
+            monthEnvelope(s, l, f, today, appMsToday)?.let { out += Gauge("Mois", it.usedMs, it.limitMs, false, "le 1er") }
+        }
+        return out
+    }
+
+    /** Statut court et précis pour un blocage : "Bloquée jusqu'à lundi"... */
+    fun blockedLabel(s: AppState, r: BlockReason, now: Long = System.currentTimeMillis()): String = when (r) {
+        BlockReason.DAILY -> "Fini pour aujourd'hui"
+        BlockReason.OPENS -> "Plus d'ouvertures aujourd'hui"
+        BlockReason.WEEKLY -> "Bloquée jusqu'à lundi"
+        BlockReason.MONTHLY -> "Bloquée jusqu'au 1er"
+        BlockReason.BUDGET -> "Budget du jour atteint"
+        BlockReason.SCHEDULE -> activeSchedule(s, now)?.let { "En pause jusqu'à ${fmtClock(it.end)}" } ?: "En pause"
+        BlockReason.FOCUS -> "Focus jusqu'à ${Day.dateTime(s.focusUntil).substringAfter("à ")}"
+        BlockReason.BLOCKED_APP -> "Bloquée"
+        BlockReason.WEB -> "Bloqué"
+        BlockReason.PROTECTION -> "Fermée"
+    }
+
     fun evaluateApp(
         s: AppState,
         pkg: String,
@@ -115,16 +175,21 @@ object Policy {
             limit.currentOpens(f)?.let { max ->
                 if (opensToday > max) return Verdict.Block(BlockReason.OPENS, "Tu as ouvert ${limit.label} $max fois aujourd'hui, c'était ton maximum.")
             }
-            limit.currentWeekly(f)?.let { w ->
-                val used = usedInRange(s, pkg, Day.weekStart(today), today) + appMsToday
-                val left = w * 60_000L - used
-                if (left <= 0) return Verdict.Block(BlockReason.WEEKLY, "Ton enveloppe de la semaine pour ${limit.label} (${fmtMin(w)}) est épuisée. Elle se recharge lundi.")
+            weekEnvelope(s, limit, f, today, appMsToday)?.let { e ->
+                val left = e.limitMs - e.usedMs
+                if (left <= 0) return Verdict.Block(
+                    BlockReason.WEEKLY,
+                    "Tu as utilisé ${fmtMs(e.usedMs)} de ${limit.label} cette semaine, ton enveloppe était de ${fmtMs(e.limitMs)}" +
+                        (if (e.prorated) " (calculée sur les jours depuis ton engagement)" else "") + ". Elle se recharge lundi."
+                )
                 remaining = min(remaining, left)
             }
-            limit.currentMonthly(f)?.let { m ->
-                val used = usedInRange(s, pkg, Day.monthStart(today), today) + appMsToday
-                val left = m * 60_000L - used
-                if (left <= 0) return Verdict.Block(BlockReason.MONTHLY, "Ton enveloppe du mois pour ${limit.label} (${fmtMin(m)}) est épuisée.")
+            monthEnvelope(s, limit, f, today, appMsToday)?.let { e ->
+                val left = e.limitMs - e.usedMs
+                if (left <= 0) return Verdict.Block(
+                    BlockReason.MONTHLY,
+                    "Tu as utilisé ${fmtMs(e.usedMs)} de ${limit.label} ce mois-ci, ton enveloppe était de ${fmtMs(e.limitMs)}. Elle se recharge le 1er."
+                )
                 remaining = min(remaining, left)
             }
         }

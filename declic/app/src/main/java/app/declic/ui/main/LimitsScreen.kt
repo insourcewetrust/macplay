@@ -118,24 +118,7 @@ fun LimitsScreen(usage: DayUsage) {
             }
             s.limits.sortedBy { it.label.lowercase() }.forEachIndexed { i, l ->
                 if (i > 0) Hairline(70.dp)
-                val d = l.currentDaily(f)
-                val parts = buildList {
-                    when (d) {
-                        0 -> add("Bloquée")
-                        null -> {}
-                        else -> add("${fmtMin(d)} par jour")
-                    }
-                    l.currentOpens(f)?.let { add("$it ouvertures") }
-                    if (l.intentionPause) add("pause")
-                }
-                ListRow(
-                    title = l.label,
-                    subtitle = parts.joinToString(", ") + if (l.finalDaily != null && l.finalDaily > 0 && d != null && d > l.finalDaily) ". Objectif ${fmtMin(l.finalDaily)}" else "",
-                    leading = { AppIcon(l.pkg, l.label, 40.dp) },
-                    trailingText = fmtMs(usage.appMs[l.pkg] ?: 0L),
-                    chevron = true,
-                    onClick = { editApp = l.pkg to l.label }
-                )
+                AppStatusRow(s, l, usage) { editApp = l.pkg to l.label }
             }
         }
 

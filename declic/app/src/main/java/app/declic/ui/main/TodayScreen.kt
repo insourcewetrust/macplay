@@ -156,42 +156,10 @@ fun TodayScreen(usage: DayUsage, onOpenLimits: () -> Unit, onOpenProgress: () ->
         CoachLine(s, usedMin, budget)
 
         if (s.limits.isNotEmpty()) {
-            val f = ProgramEngine.factor(p)
             Group("Tes apps", action = "Gérer", onAction = onOpenLimits, footer = "Ajoute le widget Déclic sur ton écran d'accueil pour voir ce qui reste ouvrable avant de lancer une app.") {
                 s.limits.sortedByDescending { usage.appMs[it.pkg] ?: 0L }.forEachIndexed { i, l ->
                     if (i > 0) Hairline(70.dp)
-                    val used = usage.appMs[l.pkg] ?: 0L
-                    val daily = l.currentDaily(f)
-                    val opensMax = l.currentOpens(f)
-                    val opens = Store.opensToday(l.pkg)
-                    val done = daily == 0 || (daily != null && used >= daily * 60_000L) || (opensMax != null && opens >= opensMax)
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AppIcon(l.pkg, l.label, 40.dp)
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(l.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1)
-                                when {
-                                    daily == 0 -> Tag("Bloquée", C.over, C.overSoft)
-                                    done -> Tag("Fini pour aujourd'hui", C.over, C.overSoft)
-                                    daily != null -> Text("reste ${fmtMs(daily * 60_000L - used)}", style = MaterialTheme.typography.labelMedium, color = C.inkSoft)
-                                }
-                            }
-                            if (daily != null && daily > 0) {
-                                Spacer(Modifier.height(8.dp))
-                                ProgressLine(used / (daily * 60_000f))
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                buildString {
-                                    append(fmtMs(used))
-                                    if (daily != null && daily > 0) append(" sur ${fmtMin(daily)}")
-                                    if (opensMax != null) append(", $opens/$opensMax ouvertures")
-                                },
-                                style = MaterialTheme.typography.bodySmall, color = C.inkSoft
-                            )
-                        }
-                    }
+                    AppStatusRow(s, l, usage)
                 }
             }
         }

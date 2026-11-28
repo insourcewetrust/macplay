@@ -91,10 +91,11 @@ class StatusWidget : AppWidgetProvider() {
             data class Row(val pkg: String, val label: String, val status: String, val color: Int, val rank: Int)
             val rows = s.limits.map { l ->
                 val opens = Store.opensToday(l.pkg)
-                val v = Policy.evaluateApp(s, l.pkg, l.category, u.appMs[l.pkg] ?: 0L, u.totalMs, opens, false)
+                val essential = l.pkg in s.settings.essentials || l.pkg in s.settings.excluded
+                val v = Policy.evaluateApp(s, l.pkg, l.category, u.appMs[l.pkg] ?: 0L, u.totalMs, opens, essential)
                 val opensLeft = l.currentOpens(f)?.let { (it - opens).coerceAtLeast(0) }
                 when (v) {
-                    is Verdict.Block -> Row(l.pkg, l.label, "⛔ ${short(v.reason)}", RED, 0)
+                    is Verdict.Block -> Row(l.pkg, l.label, Policy.blockedLabel(s, v.reason), RED, 0)
                     is Verdict.Limited -> {
                         val txt = fmtMs(v.remainingMs) + (opensLeft?.let { " · $it ouv." } ?: "")
                         Row(l.pkg, l.label, txt, if (v.remainingMs < 5 * 60_000L || opensLeft == 1) AMBER else MINT, 1)
