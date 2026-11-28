@@ -1,9 +1,11 @@
 package app.declic.ui.theme
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -73,7 +75,10 @@ private val typo = Typography(
 
 @Composable
 fun DeclicTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = scheme, typography = typo, content = content)
+    MaterialTheme(colorScheme = scheme, typography = typo) {
+        // Sans Surface, la couleur de texte par défaut est le noir : on impose le blanc cassé partout.
+        CompositionLocalProvider(LocalContentColor provides DC.Text, content = content)
+    }
 }
 
 val Caption = TextStyle(fontSize = 12.sp, color = DC.TextDim, letterSpacing = 0.4.sp, fontWeight = FontWeight.Medium)

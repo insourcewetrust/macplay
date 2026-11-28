@@ -13,15 +13,29 @@ android {
         applicationId = "app.declic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // Numéro de build CI : chaque nouvel APK est une mise à jour du précédent.
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt() + 1
+        versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+    }
+
+    // Clé de signature fixe, versionnée : tous les APK ont la même signature,
+    // donc une nouvelle version s'installe par-dessus l'ancienne sans désinstaller.
+    signingConfigs {
+        create("declic") {
+            storeFile = file("declic.keystore")
+            storePassword = "declic-sideload"
+            keyAlias = "declic"
+            keyPassword = "declic-sideload"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("declic")
+        }
         release {
             isMinifyEnabled = false
-            // Signée avec la clé debug pour pouvoir être installée directement (sideload).
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("declic")
         }
     }
 
