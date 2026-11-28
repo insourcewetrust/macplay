@@ -242,7 +242,9 @@ fun AppLimitSheet(pkg: String, label: String, onDismiss: () -> Unit) {
             }
         }
         if (existing != null) {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(20.dp))
+            val today = remember { Services.usage.today() }
+            Group("Où tu en es") { GaugeRows(s, existing, today) }
             val cur = existing.currentDaily(f)
             Notice(
                 "Cette semaine : " + (if (cur == 0) "bloquée" else cur?.let { fmtMin(it) + " par jour" } ?: "pas de limite de temps") +

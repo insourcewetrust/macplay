@@ -69,6 +69,7 @@ fun TodayScreen(usage: DayUsage, onOpenLimits: () -> Unit, onOpenProgress: () ->
     val usedMin = (usage.totalMs / 60_000L).toInt()
     var showFocus by remember { mutableStateOf(false) }
     var showCheckin by remember { mutableStateOf(false) }
+    var openApp by remember { mutableStateOf<Pair<String, String>?>(null) }
     val streak = ProgramEngine.streak(s, today)
     val hour = Day.hour()
     val hello = when {
@@ -160,7 +161,7 @@ fun TodayScreen(usage: DayUsage, onOpenLimits: () -> Unit, onOpenProgress: () ->
             Group("Tes apps", action = "Gérer", onAction = onOpenLimits, footer = "Ajoute le widget Déclic sur ton écran d'accueil pour voir ce qui reste ouvrable avant de lancer une app.") {
                 s.limits.sortedByDescending { usage.appMs[it.pkg] ?: 0L }.forEachIndexed { i, l ->
                     if (i > 0) Hairline(70.dp)
-                    AppStatusRow(s, l, usage)
+                    AppStatusRow(s, l, usage) { openApp = l.pkg to l.label }
                 }
             }
         }
@@ -200,6 +201,7 @@ fun TodayScreen(usage: DayUsage, onOpenLimits: () -> Unit, onOpenProgress: () ->
 
     if (showFocus) FocusSheet { showFocus = false }
     if (showCheckin) CheckInSheet { showCheckin = false }
+    openApp?.let { (pkg, label) -> AppLimitSheet(pkg, label) { openApp = null } }
 }
 
 @Composable
