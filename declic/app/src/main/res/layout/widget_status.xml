@@ -17,14 +17,14 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Déclic"
-            android:textColor="#FFF2F3FA"
+            android:textColor="#FFF1EEE7"
             android:textSize="16sp"
             android:textStyle="bold" />
         <TextView
             android:id="@+id/budget"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="#FF3EE6B0"
+            android:textColor="#FF7DC59E"
             android:textSize="13sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -34,7 +34,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:textColor="#FF9EA3C0"
+        android:textColor="#FF9D988D"
         android:textSize="12sp" />
 
     <LinearLayout
@@ -58,7 +58,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#FFF2F3FA"
+            android:textColor="#FFF1EEE7"
             android:textSize="14sp" />
         <TextView
             android:id="@+id/status1"
@@ -91,7 +91,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#FFF2F3FA"
+            android:textColor="#FFF1EEE7"
             android:textSize="14sp" />
         <TextView
             android:id="@+id/status2"
@@ -124,7 +124,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#FFF2F3FA"
+            android:textColor="#FFF1EEE7"
             android:textSize="14sp" />
         <TextView
             android:id="@+id/status3"
@@ -157,7 +157,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#FFF2F3FA"
+            android:textColor="#FFF1EEE7"
             android:textSize="14sp" />
         <TextView
             android:id="@+id/status4"
@@ -190,7 +190,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#FFF2F3FA"
+            android:textColor="#FFF1EEE7"
             android:textSize="14sp" />
         <TextView
             android:id="@+id/status5"
@@ -223,7 +223,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#FFF2F3FA"
+            android:textColor="#FFF1EEE7"
             android:textSize="14sp" />
         <TextView
             android:id="@+id/status6"
@@ -241,7 +241,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
         android:text="Aucune app limitée pour l'instant."
-        android:textColor="#FF9EA3C0"
+        android:textColor="#FF9D988D"
         android:textSize="13sp"
         android:visibility="gone" />
 </LinearLayout>

@@ -4,6 +4,7 @@ package app.declic.ui.components
 
 import android.content.Context
 import android.util.LruCache
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -33,10 +35,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -51,186 +62,582 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import app.declic.ui.theme.Caption
-import app.declic.ui.theme.DC
+import app.declic.ui.theme.C
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Fond sombre avec deux halos de couleur, pour donner de la profondeur. */
+val Gutter = 20.dp
+private val CardShape = RoundedCornerShape(22.dp)
+
+// ---------------------------------------------------------------- Structure
+
+/** Écran à défilement avec grand titre éditorial, à la manière des apps iOS / Material de référence. */
 @Composable
-fun GlowBackground(modifier: Modifier = Modifier, warm: Boolean = false, content: @Composable BoxScope.() -> Unit) {
-    val t = rememberInfiniteTransition(label = "glow")
-    val shift by t.animateFloat(0f, 1f, infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Reverse), label = "s")
-    val a = if (warm) DC.Coral else DC.Violet
-    val b = if (warm) DC.Pink else DC.Mint
-    Box(
-        modifier
+fun Screen(
+    title: String,
+    subtitle: String? = null,
+    overline: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        Modifier
             .fillMaxSize()
-            .background(DC.Bg)
-            .drawBehind {
-                drawCircle(
-                    Brush.radialGradient(listOf(a.copy(alpha = 0.28f), Color.Transparent), center = Offset(size.width * (0.15f + 0.2f * shift), size.height * 0.08f), radius = size.width * 0.9f),
-                    radius = size.width * 0.9f, center = Offset(size.width * (0.15f + 0.2f * shift), size.height * 0.08f)
-                )
-                drawCircle(
-                    Brush.radialGradient(listOf(b.copy(alpha = 0.16f), Color.Transparent), center = Offset(size.width * (0.95f - 0.2f * shift), size.height * 0.75f), radius = size.width),
-                    radius = size.width, center = Offset(size.width * (0.95f - 0.2f * shift), size.height * 0.75f)
-                )
-            },
-        content = content
-    )
+            .background(C.bg)
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = Gutter)
+    ) {
+        Spacer(Modifier.height(20.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                if (overline != null) {
+                    Overline(overline)
+                    Spacer(Modifier.height(6.dp))
+                }
+                Text(title, style = MaterialTheme.typography.headlineLarge)
+            }
+            trailing?.invoke()
+        }
+        if (subtitle != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = C.inkSoft)
+        }
+        Spacer(Modifier.height(24.dp))
+        content()
+        Spacer(Modifier.height(40.dp))
+    }
 }
 
 @Composable
-fun DCard(
+fun Card(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    highlight: Boolean = false,
-    padding: Dp = 18.dp,
+    padding: Dp = 20.dp,
+    color: Color = C.surface,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(26.dp)
     Column(
         modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(DC.Surface.copy(alpha = 0.92f))
-            .border(1.dp, if (highlight) Brush.linearGradient(DC.brandColors) else Brush.linearGradient(listOf(DC.Stroke, DC.Stroke)), shape)
+            .clip(CardShape)
+            .background(color)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(padding),
         content = content
     )
 }
 
+/** Petit titre de section en capitales espacées. */
 @Composable
-fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, warm: Boolean = false, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(58.dp)
-            .clip(shape)
-            .background(if (enabled) (if (warm) DC.warm else DC.brand) else Brush.linearGradient(listOf(DC.Surface2, DC.Surface2)))
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(text, color = if (enabled) Color.White else DC.TextFaint, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-    }
+fun Overline(text: String, modifier: Modifier = Modifier, color: Color = C.inkSoft) {
+    Text(text.uppercase(), style = MaterialTheme.typography.labelSmall, color = color, modifier = modifier)
 }
 
+/** Liste groupée : titre, carte contenant des lignes séparées, note de bas. */
 @Composable
-fun GhostButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(54.dp)
-            .clip(shape)
-            .border(1.dp, DC.Stroke, shape)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(text, color = if (enabled) DC.Text else DC.TextFaint, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-    }
-}
-
-@Composable
-fun Pill(text: String, color: Color = DC.Violet, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .clip(RoundedCornerShape(50))
-            .background(color.copy(alpha = 0.16f))
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-    ) {
-        Text(text, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-fun SectionTitle(text: String, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null) {
-    Row(modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-        if (action != null && onAction != null) {
-            Text(action, color = DC.Violet, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onAction).padding(6.dp))
+fun Group(
+    title: String? = null,
+    modifier: Modifier = Modifier,
+    action: String? = null,
+    onAction: (() -> Unit)? = null,
+    footer: String? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+        if (title != null) {
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Overline(title, Modifier.weight(1f))
+                if (action != null && onAction != null) {
+                    Text(action, style = MaterialTheme.typography.labelMedium, color = C.accent, modifier = Modifier.clickable(onClick = onAction))
+                }
+            }
+        }
+        Card(padding = 0.dp, content = content)
+        if (footer != null) {
+            Text(footer, style = MaterialTheme.typography.bodySmall, color = C.inkSoft, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp))
         }
     }
 }
 
-/** Anneau de progression animé, avec dégradé. */
+@Composable
+fun Hairline(inset: Dp = 16.dp) {
+    Box(Modifier.padding(start = inset).fillMaxWidth().height(1.dp).background(C.line))
+}
+
+@Composable
+fun IconTile(icon: ImageVector, tint: Color = C.accent, bg: Color = C.accentSoft, size: Dp = 36.dp) {
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(bg), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.55f))
+    }
+}
+
+@Composable
+fun ListRow(
+    title: String,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    iconTint: Color = C.accent,
+    iconBg: Color = C.accentSoft,
+    leading: (@Composable () -> Unit)? = null,
+    trailingText: String? = null,
+    trailingColor: Color = C.inkSoft,
+    trailing: (@Composable () -> Unit)? = null,
+    chevron: Boolean = false,
+    onClick: (() -> Unit)? = null
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        when {
+            leading != null -> { leading(); Spacer(Modifier.width(14.dp)) }
+            icon != null -> { IconTile(icon, iconTint, iconBg); Spacer(Modifier.width(14.dp)) }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = C.inkSoft)
+            }
+        }
+        if (trailingText != null) {
+            Spacer(Modifier.width(10.dp))
+            Text(trailingText, style = MaterialTheme.typography.labelMedium, color = trailingColor)
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(10.dp))
+            trailing()
+        }
+        if (chevron) {
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.Rounded.ChevronRight, null, tint = C.inkFaint, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Actions
+
+@Composable
+fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    val bg by animateColorAsState(if (enabled) C.ink else C.surfaceAlt, label = "btn")
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge, color = if (enabled) C.bg else C.inkFaint)
+    }
+}
+
+@Composable
+fun SecondaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(RoundedCornerShape(50))
+            .background(C.surfaceAlt)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge, color = if (enabled) C.ink else C.inkFaint)
+    }
+}
+
+@Composable
+fun TextAction(text: String, color: Color = C.accent, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Text(
+        text, style = MaterialTheme.typography.labelLarge, color = color,
+        modifier = modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp)
+    )
+}
+
+@Composable
+fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Switch(
+        checked = checked, onCheckedChange = onChange,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = C.surface, checkedTrackColor = C.accent, checkedBorderColor = C.accent,
+            uncheckedThumbColor = C.inkFaint, uncheckedTrackColor = C.surfaceAlt, uncheckedBorderColor = C.line
+        )
+    )
+}
+
+/** Puce de sélection (filtres, durées...). */
+@Composable
+fun SelectChip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) C.ink else C.surface)
+            .border(1.dp, if (selected) C.ink else C.line, RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, style = MaterialTheme.typography.labelMedium, color = if (selected) C.bg else C.ink)
+    }
+}
+
+/** Contrôle segmenté (7 j / 14 j / 30 j). */
+@Composable
+fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(C.surfaceAlt).padding(4.dp)
+    ) {
+        options.forEachIndexed { i, o ->
+            val sel = i == selected
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (sel) C.surface else Color.Transparent)
+                    .clickable { onSelect(i) }
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(o, style = MaterialTheme.typography.labelMedium, color = if (sel) C.ink else C.inkSoft)
+            }
+        }
+    }
+}
+
+/** Ligne de choix du questionnaire. */
+@Composable
+fun OptionRow(
+    title: String,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    selected: Boolean,
+    multi: Boolean = true,
+    badge: String? = null,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(C.surface)
+            .border(if (selected) 1.5.dp else 1.dp, if (selected) C.ink else C.line, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            IconTile(icon, if (selected) C.onAccent else C.ink, if (selected) C.accent else C.surfaceAlt, 40.dp)
+            Spacer(Modifier.width(14.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                if (badge != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Tag(badge, C.accent, C.accentSoft)
+                }
+            }
+            if (subtitle != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = C.inkSoft)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Checkmark(selected, round = !multi)
+    }
+}
+
+@Composable
+fun Checkmark(selected: Boolean, round: Boolean = true) {
+    val shape = if (round) CircleShape else RoundedCornerShape(7.dp)
+    Box(
+        Modifier
+            .size(24.dp)
+            .clip(shape)
+            .background(if (selected) C.ink else Color.Transparent)
+            .border(1.5.dp, if (selected) C.ink else C.inkFaint, shape),
+        contentAlignment = Alignment.Center
+    ) {
+        if (selected) Icon(Icons.Rounded.Check, null, tint = C.bg, modifier = Modifier.size(16.dp))
+    }
+}
+
+@Composable
+fun Tag(text: String, color: Color = C.inkSoft, bg: Color = C.surfaceAlt, modifier: Modifier = Modifier) {
+    Box(modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 10.dp, vertical = 4.dp)) {
+        Text(text, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1)
+    }
+}
+
+@Composable
+fun Tags(items: List<String>, modifier: Modifier = Modifier) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        items.forEach { Tag(it) }
+    }
+}
+
+// ---------------------------------------------------------------- Données
+
+@Composable
+fun ProgressLine(progress: Float, modifier: Modifier = Modifier, height: Dp = 6.dp, color: Color? = null) {
+    val anim by animateFloatAsState(progress.coerceIn(0f, 1f), tween(700), label = "bar")
+    Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(C.surfaceAlt)) {
+        Box(Modifier.fillMaxWidth(anim).fillMaxHeight().clip(RoundedCornerShape(50)).background(color ?: C.gauge(progress)))
+    }
+}
+
+/** Anneau fin, une seule couleur, départ en haut. */
 @Composable
 fun Ring(
     progress: Float,
     modifier: Modifier = Modifier,
     size: Dp = 220.dp,
-    stroke: Dp = 18.dp,
+    stroke: Dp = 12.dp,
+    color: Color? = null,
     content: @Composable BoxScope.() -> Unit = {}
 ) {
-    val anim by animateFloatAsState(progress.coerceIn(0f, 1.25f), tween(1200, easing = FastOutSlowInEasing), label = "ring")
-    val over = progress >= 1f
+    val anim by animateFloatAsState(progress.coerceIn(0f, 1f), tween(1100, easing = FastOutSlowInEasing), label = "ring")
+    val track = C.surfaceAlt
+    val fill = color ?: C.gauge(progress)
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val sw = stroke.toPx()
-            val inset = sw / 2
-            val arcSize = Size(this.size.width - sw, this.size.height - sw)
-            drawArc(DC.Surface2, 135f, 270f, false, Offset(inset, inset), arcSize, style = Stroke(sw, cap = StrokeCap.Round))
-            val brush = if (over) Brush.sweepGradient(listOf(DC.Coral, DC.Pink, DC.Coral))
-            else Brush.sweepGradient(listOf(DC.Mint, DC.Violet, DC.Blue, DC.Mint))
-            drawArc(brush, 135f, 270f * anim.coerceAtMost(1f), false, Offset(inset, inset), arcSize, style = Stroke(sw, cap = StrokeCap.Round))
+            val tl = Offset(sw / 2, sw / 2)
+            val s = Size(this.size.width - sw, this.size.height - sw)
+            drawArc(track, -90f, 360f, false, tl, s, style = Stroke(sw))
+            if (anim > 0f) drawArc(fill, -90f, 360f * anim, false, tl, s, style = Stroke(sw, cap = StrokeCap.Round))
         }
         content()
     }
 }
 
 @Composable
-fun Bar(progress: Float, modifier: Modifier = Modifier, height: Dp = 8.dp, color: Color? = null) {
-    val anim by animateFloatAsState(progress.coerceIn(0f, 1f), tween(900), label = "bar")
+fun StatCell(value: String, label: String, modifier: Modifier = Modifier, color: Color = C.ink) {
+    Column(modifier) {
+        Text(value, style = MaterialTheme.typography.headlineSmall, color = color, maxLines = 1)
+        Spacer(Modifier.height(2.dp))
+        Text(label, style = MaterialTheme.typography.bodySmall, color = C.inkSoft, maxLines = 2)
+    }
+}
+
+enum class DotState { DONE, MISSED, TODAY, FUTURE, NONE }
+
+/** Bande de la semaine façon tracker d'habitudes : réussi, raté, aujourd'hui, à venir. */
+@Composable
+fun WeekStrip(days: List<Pair<String, DotState>>) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        days.forEach { (label, st) ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = if (st == DotState.TODAY) C.ink else C.inkSoft)
+                Spacer(Modifier.height(8.dp))
+                val (bg, border) = when (st) {
+                    DotState.DONE -> C.accent to C.accent
+                    DotState.MISSED -> C.overSoft to C.overSoft
+                    DotState.TODAY -> Color.Transparent to C.ink
+                    DotState.FUTURE, DotState.NONE -> Color.Transparent to C.line
+                }
+                Box(
+                    Modifier.size(34.dp).clip(CircleShape).background(bg).border(1.5.dp, border, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when (st) {
+                        DotState.DONE -> Icon(Icons.Rounded.Check, null, tint = C.onAccent, modifier = Modifier.size(18.dp))
+                        DotState.MISSED -> Box(Modifier.size(6.dp).clip(CircleShape).background(C.over))
+                        else -> {}
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Histogramme sobre : barres neutres, accent sous le budget, brique au-dessus, budget en pointillés. */
+@Composable
+fun Bars(values: List<Int>, budgets: List<Int?>, labels: List<String>, modifier: Modifier = Modifier, height: Dp = 150.dp, neutral: Boolean = false) {
+    val max = ((values + budgets.filterNotNull()).maxOrNull() ?: 1).coerceAtLeast(1).toFloat() * 1.12f
+    val anim = remember { Animatable(0f) }
+    LaunchedEffect(values) { anim.snapTo(0f); anim.animateTo(1f, tween(800, easing = FastOutSlowInEasing)) }
+    val accent = C.accent
+    val over = C.over
+    val faint = C.inkFaint
+    val track = C.surfaceAlt
+    val inkSoft = C.inkSoft
+    Column(modifier) {
+        Canvas(Modifier.fillMaxWidth().height(height)) {
+            val n = values.size.coerceAtLeast(1)
+            val slot = size.width / n
+            val bw = (slot * 0.56f).coerceAtMost(28.dp.toPx())
+            values.forEachIndexed { i, v ->
+                val b = budgets.getOrNull(i)
+                val x = i * slot + (slot - bw) / 2
+                drawRoundRect(track, Offset(x, 0f), Size(bw, size.height), CornerRadius(bw / 2, bw / 2))
+                val h = (size.height * (v / max) * anim.value).coerceAtLeast(if (v > 0) bw else 0f)
+                val color = when {
+                    neutral || b == null -> faint
+                    v <= b -> accent
+                    else -> over
+                }
+                if (h > 0) drawRoundRect(color, Offset(x, size.height - h), Size(bw, h), CornerRadius(bw / 2, bw / 2))
+            }
+            val firstBudget = budgets.indexOfFirst { it != null }
+            if (firstBudget >= 0) {
+                var prev: Offset? = null
+                budgets.forEachIndexed { i, b ->
+                    if (b == null) { prev = null; return@forEachIndexed }
+                    val y = size.height - size.height * (b / max)
+                    val p0 = Offset(i * slot + 2, y)
+                    val p1 = Offset((i + 1) * slot - 2, y)
+                    drawLine(inkSoft, p0, p1, strokeWidth = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
+                    prev = p1
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth()) {
+            labels.forEach { l ->
+                Text(l, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, color = C.inkSoft, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** Le programme en escalier : chaque marche est une semaine, la marche courante est mise en avant. */
+@Composable
+fun StepChart(budgets: List<Int>, baseline: Int, current: Int, modifier: Modifier = Modifier, height: Dp = 120.dp) {
+    val anim = remember { Animatable(0f) }
+    LaunchedEffect(budgets) { anim.snapTo(0f); anim.animateTo(1f, tween(1000, easing = FastOutSlowInEasing)) }
+    val ink = C.ink
+    val accent = C.accent
+    val faint = C.inkFaint
+    val line = C.line
+    Canvas(modifier.fillMaxWidth().height(height)) {
+        if (budgets.isEmpty()) return@Canvas
+        val pts = listOf(baseline) + budgets
+        val max = pts.max().toFloat()
+        val min = pts.min() * 0.7f
+        fun y(v: Int) = 8.dp.toPx() + (1f - (v - min) / (max - min).coerceAtLeast(1f)) * (size.height - 16.dp.toPx())
+        val w = size.width / pts.size
+        drawLine(line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+        pts.forEachIndexed { i, v ->
+            if (i.toFloat() / pts.size > anim.value) return@forEachIndexed
+            val x0 = i * w
+            val x1 = x0 + w
+            val step = i - 1 // i = 0 : point de départ
+            val color = when {
+                step == current -> accent
+                step < current -> ink
+                else -> faint
+            }
+            val sw = if (step == current) 5.dp.toPx() else 3.dp.toPx()
+            drawLine(color, Offset(x0 + 3, y(v)), Offset(x1 - 3, y(v)), sw, cap = StrokeCap.Round,
+                pathEffect = if (step > current) PathEffect.dashPathEffect(floatArrayOf(8f, 8f)) else null)
+            if (i > 0) {
+                drawLine(line, Offset(x0, y(pts[i - 1])), Offset(x0, y(v)), 1.dp.toPx())
+            }
+            if (step == current) drawCircle(accent, 6.dp.toPx(), Offset((x0 + x1) / 2, y(v)))
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Gestes et animations
+
+/** "Maintenir pour s'engager" : un vrai geste, avec retour haptique. */
+@Composable
+fun HoldButton(text: String, holdMs: Int = 2200, modifier: Modifier = Modifier, onDone: () -> Unit) {
+    val progress = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    var done by remember { mutableStateOf(false) }
     Box(
         modifier
             .fillMaxWidth()
-            .height(height)
+            .height(60.dp)
             .clip(RoundedCornerShape(50))
-            .background(DC.Surface2)
+            .background(C.surfaceAlt)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    if (done) return@detectTapGestures
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    val job = scope.launch {
+                        progress.animateTo(1f, tween(((1f - progress.value) * holdMs).toInt(), easing = LinearEasing))
+                        done = true
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onDone()
+                    }
+                    tryAwaitRelease()
+                    if (!done) {
+                        job.cancel()
+                        scope.launch { progress.animateTo(0f, tween(250)) }
+                    }
+                })
+            },
+        contentAlignment = Alignment.CenterStart
     ) {
-        Box(
-            Modifier
-                .fillMaxWidth(anim)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(50))
-                .background(color ?: DC.gauge(progress))
+        Box(Modifier.fillMaxHeight().fillMaxWidth(progress.value).background(C.ink))
+        Text(
+            if (done) "C'est noté" else text,
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (progress.value > 0.5f) C.bg else C.ink
         )
     }
 }
 
+/** Respiration : un disque qui grandit (inspire, 4 s) puis se rétracte (expire, 4 s). */
 @Composable
-fun Stat(value: String, label: String, modifier: Modifier = Modifier, color: Color = DC.Text) {
-    Column(modifier) {
-        Text(value, color = color, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-        Text(label, style = Caption)
+fun Breathing(modifier: Modifier = Modifier, size: Dp = 200.dp) {
+    val t = rememberInfiniteTransition(label = "breath")
+    val s by t.animateFloat(0.6f, 1f, infiniteRepeatable(tween(4000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b")
+    val soft = C.accentSoft
+    val accent = C.accent
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = this.size.minDimension / 2
+            drawCircle(soft, r * s)
+            drawCircle(accent.copy(alpha = 0.18f), r * s * 0.72f)
+            drawCircle(accent, r * 0.18f)
+        }
+        Text(
+            if (s > 0.8f) "Expire" else "Inspire",
+            style = MaterialTheme.typography.headlineSmall,
+            color = C.ink,
+            modifier = Modifier.padding(top = size * 0.42f)
+        )
     }
 }
+
+// ---------------------------------------------------------------- Divers
 
 object IconCache {
     private val cache = LruCache<String, ImageBitmap>(120)
@@ -243,189 +650,18 @@ object IconCache {
 }
 
 @Composable
-fun AppIcon(pkg: String, label: String, size: Dp = 42.dp) {
+fun AppIcon(pkg: String, label: String, size: Dp = 40.dp) {
     val ctx = LocalContext.current
     val bmp by produceState<ImageBitmap?>(null, pkg) {
         value = withContext(Dispatchers.IO) { IconCache.get(ctx, pkg) }
     }
     val b = bmp
     if (b != null) {
-        Image(b, contentDescription = label, modifier = Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)))
+        Image(b, contentDescription = label, modifier = Modifier.size(size).clip(RoundedCornerShape(size * 0.26f)))
     } else {
-        Box(
-            Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(DC.Surface2),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(label.take(1).uppercase(), fontWeight = FontWeight.Bold, color = DC.TextDim)
+        Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.26f)).background(C.surfaceAlt), contentAlignment = Alignment.Center) {
+            Text(label.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = C.inkSoft)
         }
-    }
-}
-
-/** Carte de choix utilisée dans le questionnaire. */
-@Composable
-fun OptionCard(emoji: String, title: String, subtitle: String? = null, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(22.dp)
-    val scale by animateFloatAsState(if (selected) 1f else 0.985f, label = "opt")
-    Row(
-        modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(if (selected) DC.Violet.copy(alpha = 0.14f) else DC.Surface)
-            .border(if (selected) 2.dp else 1.dp, if (selected) Brush.linearGradient(DC.brandColors) else Brush.linearGradient(listOf(DC.Stroke, DC.Stroke)), shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = (16 * scale).dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(emoji, fontSize = 26.sp)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = DC.TextDim)
-        }
-        Box(
-            Modifier
-                .size(24.dp)
-                .clip(CircleShape)
-                .background(if (selected) DC.Mint else Color.Transparent)
-                .border(2.dp, if (selected) DC.Mint else DC.Stroke, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            if (selected) Text("✓", color = DC.Bg, fontWeight = FontWeight.Black, fontSize = 14.sp)
-        }
-    }
-}
-
-/** Bouton "maintenir pour s'engager" : un vrai geste d'engagement, pas un simple tap. */
-@Composable
-fun HoldButton(text: String, holdMs: Int = 2500, modifier: Modifier = Modifier, onDone: () -> Unit) {
-    val progress = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    var done by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(22.dp)
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(68.dp)
-            .clip(shape)
-            .background(DC.Surface2)
-            .pointerInput(Unit) {
-                detectTapGestures(onPress = {
-                    if (done) return@detectTapGestures
-                    val job = scope.launch {
-                        progress.animateTo(1f, tween(((1f - progress.value) * holdMs).toInt(), easing = LinearEasing))
-                        done = true
-                        onDone()
-                    }
-                    tryAwaitRelease()
-                    if (!done) {
-                        job.cancel()
-                        scope.launch { progress.animateTo(0f, tween(300)) }
-                    }
-                })
-            },
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(progress.value).background(DC.brand))
-        Text(
-            if (done) "Engagement pris ✨" else text,
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center,
-            fontWeight = FontWeight.Bold,
-            fontSize = 17.sp,
-            color = Color.White
-        )
-    }
-}
-
-/** Histogramme quotidien avec ligne de budget. */
-@Composable
-fun DayBars(values: List<Int>, budgets: List<Int?>, labels: List<String>, modifier: Modifier = Modifier, height: Dp = 160.dp) {
-    val max = ((values + budgets.filterNotNull()).maxOrNull() ?: 1).coerceAtLeast(1).toFloat() * 1.1f
-    val anim = remember { Animatable(0f) }
-    LaunchedEffect(values) { anim.snapTo(0f); anim.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
-    Column(modifier) {
-        Canvas(Modifier.fillMaxWidth().height(height)) {
-            val n = values.size.coerceAtLeast(1)
-            val slot = size.width / n
-            val bw = slot * 0.58f
-            values.forEachIndexed { i, v ->
-                val b = budgets.getOrNull(i)
-                val h = size.height * (v / max) * anim.value
-                val color = when {
-                    b == null -> DC.Violet
-                    v <= b -> DC.Mint
-                    else -> DC.Coral
-                }
-                val x = i * slot + (slot - bw) / 2
-                drawRoundRect(
-                    Brush.verticalGradient(listOf(color, color.copy(alpha = 0.45f)), startY = size.height - h, endY = size.height),
-                    topLeft = Offset(x, size.height - h),
-                    size = Size(bw, h.coerceAtLeast(2f)),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(bw / 3, bw / 3)
-                )
-                if (b != null) {
-                    val y = size.height - size.height * (b / max)
-                    drawLine(DC.Text.copy(alpha = 0.5f), Offset(i * slot + 2, y), Offset((i + 1) * slot - 2, y), strokeWidth = 3f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
-                }
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth()) {
-            labels.forEach { l ->
-                Text(l, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, style = Caption, maxLines = 1)
-            }
-        }
-    }
-}
-
-/** Courbe du programme : du point de départ à l'objectif, palier par palier. */
-@Composable
-fun ProgramCurve(budgets: List<Int>, baseline: Int, current: Int, modifier: Modifier = Modifier, height: Dp = 140.dp) {
-    val anim = remember { Animatable(0f) }
-    LaunchedEffect(budgets) { anim.snapTo(0f); anim.animateTo(1f, tween(1400, easing = FastOutSlowInEasing)) }
-    Canvas(modifier.fillMaxWidth().height(height)) {
-        if (budgets.isEmpty()) return@Canvas
-        val pts = listOf(baseline) + budgets
-        val max = pts.max().toFloat() * 1.08f
-        val min = (pts.min() * 0.75f)
-        val dx = size.width / (pts.size - 1).coerceAtLeast(1)
-        fun y(v: Int) = size.height - (v - min) / (max - min) * size.height
-        val path = androidx.compose.ui.graphics.Path()
-        pts.forEachIndexed { i, v ->
-            val x = i * dx
-            if (i == 0) path.moveTo(x, y(v)) else {
-                val px = (i - 1) * dx
-                path.cubicTo(px + dx / 2, y(pts[i - 1]), px + dx / 2, y(v), x, y(v))
-            }
-        }
-        val visibleW = size.width * anim.value
-        clipRect(0f, 0f, visibleW, size.height) {
-            drawPath(path, Brush.horizontalGradient(listOf(DC.Coral, DC.Violet, DC.Mint)), style = Stroke(6f, cap = StrokeCap.Round))
-        }
-        pts.forEachIndexed { i, v ->
-            val x = i * dx
-            if (x > visibleW) return@forEachIndexed
-            val isCurrent = i == current + 1
-            drawCircle(if (i <= current + 1) DC.Mint else DC.Surface2, radius = if (isCurrent) 11f else 6f, center = Offset(x.coerceIn(8f, size.width - 8f), y(v)))
-            if (isCurrent) drawCircle(DC.Mint.copy(alpha = 0.25f), radius = 22f, center = Offset(x.coerceIn(8f, size.width - 8f), y(v)))
-        }
-    }
-}
-
-/** Cercle de respiration (4 s inspire, 4 s expire). */
-@Composable
-fun BreathingCircle(modifier: Modifier = Modifier, size: Dp = 200.dp, warm: Boolean = false) {
-    val t = rememberInfiniteTransition(label = "breath")
-    val s by t.animateFloat(0.55f, 1f, infiniteRepeatable(tween(4000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b")
-    Box(modifier.size(size), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val r = this.size.minDimension / 2 * s
-            val c = if (warm) listOf(DC.Coral, DC.Pink) else listOf(DC.Violet, DC.Mint)
-            drawCircle(Brush.radialGradient(listOf(c[1].copy(alpha = 0.35f), Color.Transparent), radius = r * 1.4f), radius = r * 1.4f)
-            drawCircle(Brush.linearGradient(c), radius = r, alpha = 0.85f)
-        }
-        Text(if (s > 0.78f) "expire" else "inspire", color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -442,9 +678,21 @@ fun rememberResumeTick(): Int {
     return tick
 }
 
+/** Bandeau d'information discret (avertissement, astuce). */
 @Composable
-fun Chips(items: List<String>, modifier: Modifier = Modifier) {
-    androidx.compose.foundation.layout.FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.forEach { Pill(it, DC.TextDim) }
+fun Notice(text: String, title: String? = null, tone: Color = C.warn, bg: Color = C.warnSoft, onClick: (() -> Unit)? = null) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(bg)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(14.dp)
+    ) {
+        if (title != null) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = tone)
+            Spacer(Modifier.height(2.dp))
+        }
+        Text(text, style = MaterialTheme.typography.bodySmall, color = if (title != null) C.ink else tone)
     }
 }

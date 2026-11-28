@@ -286,6 +286,7 @@ class GuardService : AccessibilityService() {
         val i = Intent(this, BlockActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
             .putExtra(BlockActivity.EXTRA_REASON, reason.name)
+            .putExtra(BlockActivity.EXTRA_PKG, pkg)
             .putExtra(BlockActivity.EXTRA_DETAIL, detail)
             .putExtra(BlockActivity.EXTRA_LABEL, if (reason == BlockReason.WEB || reason == BlockReason.PROTECTION) "" else Services.usage.label(pkg))
         handler.postDelayed({ runCatching { startActivity(i) } }, if (back) 50 else 0)

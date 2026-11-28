@@ -6,9 +6,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -30,12 +33,11 @@ import app.declic.data.Store
 import app.declic.data.fmtMs
 import app.declic.service.Gate
 import app.declic.ui.components.AppIcon
-import app.declic.ui.components.BreathingCircle
-import app.declic.ui.components.GhostButton
-import app.declic.ui.components.GlowBackground
+import app.declic.ui.components.Breathing
+import app.declic.ui.components.Gutter
 import app.declic.ui.components.PrimaryButton
-import app.declic.ui.theme.Caption
-import app.declic.ui.theme.DC
+import app.declic.ui.components.SecondaryButton
+import app.declic.ui.theme.C
 import app.declic.ui.theme.DeclicTheme
 import kotlinx.coroutines.delay
 
@@ -78,46 +80,37 @@ class IntentionActivity : ComponentActivity() {
 }
 
 @Composable
-private fun IntentionScreen(
-    pkg: String,
-    label: String,
-    remainingMs: Long,
-    opensLeft: Int,
-    onRenounce: () -> Unit,
-    onContinue: () -> Unit
-) {
+private fun IntentionScreen(pkg: String, label: String, remainingMs: Long, opensLeft: Int, onRenounce: () -> Unit, onContinue: () -> Unit) {
     var countdown by remember { mutableIntStateOf(8) }
     LaunchedEffect(Unit) { while (countdown > 0) { delay(1000); countdown-- } }
-    GlowBackground {
-        Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Spacer(Modifier.weight(0.5f))
-            AppIcon(pkg, label, 64.dp)
-            Spacer(Modifier.height(16.dp))
-            Text("Tu ouvres $label.", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(6.dp))
-            Text("Est-ce un choix, ou un réflexe ?", color = DC.TextDim, style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.height(32.dp))
-            BreathingCircle(size = 200.dp)
-            Spacer(Modifier.height(28.dp))
-            Text(
-                buildString {
-                    if (remainingMs in 1 until Long.MAX_VALUE / 2) append("Il te reste ${fmtMs(remainingMs)} aujourd'hui")
-                    if (opensLeft >= 0) {
-                        if (isNotEmpty()) append(" et ") else append("Il te reste ")
-                        append("$opensLeft ouverture${if (opensLeft > 1) "s" else ""}")
-                    }
-                    if (isNotEmpty()) append(".")
-                },
-                style = Caption,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.weight(1f))
-            PrimaryButton("Je laisse tomber 🙌", onClick = onRenounce)
-            Spacer(Modifier.height(10.dp))
-            GhostButton(if (countdown > 0) "Continuer dans $countdown s" else "Continuer vers $label", enabled = countdown == 0, onClick = onContinue)
+    val info = buildString {
+        if (remainingMs in 1 until Long.MAX_VALUE / 2) append("Il te reste ${fmtMs(remainingMs)} aujourd'hui")
+        if (opensLeft >= 0) {
+            if (isNotEmpty()) append(" et ") else append("Il te reste ")
+            append("$opensLeft ouverture${if (opensLeft > 1) "s" else ""}")
         }
+        if (isNotEmpty()) append(".")
+    }
+    Column(
+        Modifier.fillMaxSize().background(C.bg).statusBarsPadding().navigationBarsPadding().padding(horizontal = Gutter),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.height(56.dp))
+        AppIcon(pkg, label, 56.dp)
+        Spacer(Modifier.height(20.dp))
+        Text("Tu ouvres $label.", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        Text("Un choix, ou un réflexe ?", style = MaterialTheme.typography.bodyLarge, color = C.inkSoft)
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Breathing(size = 230.dp)
+        }
+        if (info.isNotEmpty()) {
+            Text(info, style = MaterialTheme.typography.bodyMedium, color = C.inkSoft, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(20.dp))
+        }
+        PrimaryButton("Je laisse tomber", onClick = onRenounce)
+        Spacer(Modifier.height(8.dp))
+        SecondaryButton(if (countdown > 0) "Continuer dans $countdown s" else "Continuer vers $label", enabled = countdown == 0, onClick = onContinue)
+        Spacer(Modifier.height(16.dp))
     }
 }

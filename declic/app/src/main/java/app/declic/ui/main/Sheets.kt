@@ -26,15 +26,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -50,10 +50,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.declic.data.Day
+import app.declic.data.DomainCatalog
 import app.declic.data.InstalledApp
 import app.declic.data.Services
 import app.declic.data.Store
@@ -67,99 +66,98 @@ import app.declic.model.Schedule
 import app.declic.model.WebLimit
 import app.declic.model.round5
 import app.declic.ui.components.AppIcon
-import app.declic.ui.components.GhostButton
+import app.declic.ui.components.Group
+import app.declic.ui.components.Gutter
+import app.declic.ui.components.Hairline
+import app.declic.ui.components.IconTile
+import app.declic.ui.components.ListRow
+import app.declic.ui.components.Notice
+import app.declic.ui.components.OptionRow
+import app.declic.ui.components.Overline
 import app.declic.ui.components.PrimaryButton
+import app.declic.ui.components.SecondaryButton
+import app.declic.ui.components.SelectChip
+import app.declic.ui.components.Toggle
 import app.declic.ui.components.showResult
-import app.declic.ui.onboarding.TimeStepper
+import app.declic.ui.onboarding.TimeRow
 import app.declic.ui.onboarding.sliderColors
-import app.declic.ui.theme.Caption
-import app.declic.ui.theme.DC
+import app.declic.ui.onboarding.textFieldColors
+import app.declic.ui.theme.C
+import app.declic.ui.theme.Ico
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
 @Composable
-fun DSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun DSheet(onDismiss: () -> Unit, title: String? = null, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = DC.Surface,
-        contentColor = DC.Text
+        containerColor = C.bg,
+        contentColor = C.ink,
+        dragHandle = {
+            Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(50)).background(C.line))
+        }
     ) {
         Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 20.dp),
-            content = content
-        )
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Gutter).navigationBarsPadding().padding(bottom = 16.dp)
+        ) {
+            if (title != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(title, style = MaterialTheme.typography.headlineSmall)
+                if (subtitle != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = C.inkSoft)
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+            content()
+        }
     }
 }
 
 @Composable
 private fun SwitchRow(title: String, sub: String? = null, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold)
-            if (sub != null) Text(sub, style = Caption)
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(checkedTrackColor = DC.Violet, checkedThumbColor = DC.Text, uncheckedTrackColor = DC.Surface2)
-        )
-    }
+    ListRow(title = title, subtitle = sub, trailing = { Toggle(checked, onChange) }, onClick = { onChange(!checked) })
 }
 
 @Composable
-private fun Confirm(title: String, text: String, ok: String, onOk: () -> Unit, onDismiss: () -> Unit) {
+fun Confirm(title: String, text: String, ok: String, onOk: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = DC.Surface,
-        title = { Text(title) },
-        text = { Text(text, color = DC.TextDim) },
-        confirmButton = { TextButton(onClick = onOk) { Text(ok, color = DC.Mint, fontWeight = FontWeight.Bold) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler", color = DC.TextDim) } }
+        containerColor = C.surface,
+        titleContentColor = C.ink,
+        textContentColor = C.inkSoft,
+        shape = RoundedCornerShape(26.dp),
+        title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
+        text = { Text(text, style = MaterialTheme.typography.bodyMedium) },
+        confirmButton = { TextButton(onClick = onOk) { Text(ok, style = MaterialTheme.typography.labelLarge, color = C.accent) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler", style = MaterialTheme.typography.labelLarge, color = C.inkSoft) } }
     )
 }
 
-// ---------------- Focus ----------------
+@Composable
+private fun BigNumber(text: String) {
+    Text(text, style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+}
+
+// ---------------------------------------------------------------- Focus
 
 @Composable
 fun FocusSheet(onDismiss: () -> Unit) {
     var minutes by remember { mutableIntStateOf(0) }
-    DSheet(onDismiss) {
-        Text("🎧 Session focus", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(6.dp))
-        Text("Toutes les apps et sites qui distraient sont coupés. Une fois lancée, la session ne peut pas être arrêtée.", color = DC.TextDim)
-        Spacer(Modifier.height(18.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(25, 50, 90, 120, 240).forEach { m ->
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(DC.Surface2)
-                        .border(1.dp, DC.Stroke, RoundedCornerShape(18.dp))
-                        .clickable { minutes = m }
-                        .padding(horizontal = 20.dp, vertical = 16.dp)
-                ) { Text(fmtMin(m), fontWeight = FontWeight.Bold, fontSize = 17.sp) }
-            }
+    DSheet(onDismiss, "Session focus", "Les apps et sites qui distraient sont coupés. Une fois lancée, la session ne s'arrête pas avant la fin.") {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(25, 50, 90, 120, 240).forEach { m -> SelectChip(fmtMin(m), minutes == m) { minutes = m } }
         }
-    }
-    if (minutes > 0) {
-        Confirm(
-            "Lancer ${fmtMin(minutes)} de focus ?",
-            "Pas de bouton stop : c'est ce qui rend la session efficace. Appels et SMS restent possibles.",
-            "C'est parti",
-            onOk = { Policy.startFocus(minutes); minutes = 0; onDismiss() },
-            onDismiss = { minutes = 0 }
-        )
+        Spacer(Modifier.height(24.dp))
+        PrimaryButton("Lancer la session", enabled = minutes > 0) { Policy.startFocus(minutes); onDismiss() }
+        Spacer(Modifier.height(8.dp))
+        Text("Appels et SMS restent possibles.", style = MaterialTheme.typography.bodySmall, color = C.inkSoft)
     }
 }
 
-// ---------------- Bilan du soir ----------------
+// ---------------------------------------------------------------- Bilan du soir
 
 @Composable
 fun CheckInSheet(onDismiss: () -> Unit) {
@@ -168,58 +166,46 @@ fun CheckInSheet(onDismiss: () -> Unit) {
     var mood by remember { mutableIntStateOf(existing?.mood ?: 0) }
     var craving by remember { mutableIntStateOf(existing?.craving ?: -1) }
     var note by remember { mutableStateOf(existing?.note ?: "") }
-    DSheet(onDismiss) {
-        Text("📓 Bilan du jour", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(18.dp))
-        Text("Comment tu te sens ?", fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(10.dp))
+    DSheet(onDismiss, "Ton bilan du jour") {
+        Overline("Comment tu te sens ?")
+        Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            listOf("😞", "😕", "😐", "🙂", "😄").forEachIndexed { i, e ->
+            MoodIcons.forEachIndexed { i, icon ->
                 val sel = mood == i + 1
                 Box(
-                    Modifier.size(54.dp).clip(CircleShape)
-                        .background(if (sel) DC.Violet.copy(alpha = 0.3f) else DC.Surface2)
-                        .border(if (sel) 2.dp else 0.dp, if (sel) DC.Violet else DC.Surface2, CircleShape)
+                    Modifier.size(56.dp).clip(CircleShape)
+                        .background(if (sel) C.accent else C.surface)
+                        .border(1.dp, if (sel) C.accent else C.line, CircleShape)
                         .clickable { mood = i + 1 },
                     contentAlignment = Alignment.Center
-                ) { Text(e, fontSize = 26.sp) }
+                ) { Icon(icon, null, tint = if (sel) C.onAccent else C.inkSoft, modifier = Modifier.size(28.dp)) }
             }
         }
-        Spacer(Modifier.height(20.dp))
-        Text("Les envies de scroller aujourd'hui ?", fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Aucune", "Légères", "Fortes", "Très fortes").forEachIndexed { i, t ->
-                val sel = craving == i
-                Box(
-                    Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                        .background(if (sel) DC.Violet else DC.Surface2)
-                        .clickable { craving = i }
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) { Text(t, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
-            }
+        Spacer(Modifier.height(24.dp))
+        Overline("L'envie de scroller aujourd'hui")
+        Spacer(Modifier.height(12.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Aucune", "Légère", "Forte", "Très forte").forEachIndexed { i, t -> SelectChip(t, craving == i) { craving = i } }
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(24.dp))
         OutlinedTextField(
             value = note,
             onValueChange = { note = it.take(280) },
-            placeholder = { Text("Ce que j'ai fait à la place, ce qui a été dur...") },
-            shape = RoundedCornerShape(16.dp),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = DC.Violet, unfocusedBorderColor = DC.Stroke),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp)
+            placeholder = { Text("Ce que tu as fait à la place, ce qui a été dur...", color = C.inkFaint) },
+            shape = RoundedCornerShape(18.dp),
+            colors = textFieldColors(),
+            textStyle = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp)
         )
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(24.dp))
         PrimaryButton("Enregistrer", enabled = mood > 0 && craving >= 0) {
-            Store.update { s ->
-                s.copy(checkins = s.checkins.filter { it.epochDay != today } + CheckIn(today, mood, craving, note.trim()))
-            }
+            Store.update { s -> s.copy(checkins = s.checkins.filter { it.epochDay != today } + CheckIn(today, mood, craving, note.trim())) }
             onDismiss()
         }
     }
 }
 
-// ---------------- Limite d'app ----------------
+// ---------------------------------------------------------------- Limite d'app
 
 @Composable
 fun AppLimitSheet(pkg: String, label: String, onDismiss: () -> Unit) {
@@ -246,43 +232,57 @@ fun AppLimitSheet(pkg: String, label: String, onDismiss: () -> Unit) {
     var askRemove by remember { mutableStateOf(false) }
 
     DSheet(onDismiss) {
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AppIcon(pkg, label, 48.dp)
+            AppIcon(pkg, label, 52.dp)
             Spacer(Modifier.width(14.dp))
             Column {
                 Text(label, style = MaterialTheme.typography.headlineSmall)
-                if (avg7 > 0) Text("Moyenne 7 jours : ${fmtMin(avg7)}/jour" + if (avgOpens > 0) ", $avgOpens ouvertures" else "", style = Caption)
+                if (avg7 > 0) Text("${fmtMin(avg7)} par jour en moyenne" + if (avgOpens > 0) ", $avgOpens ouvertures" else "", style = MaterialTheme.typography.bodySmall, color = C.inkSoft)
             }
         }
         if (existing != null) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
             val cur = existing.currentDaily(f)
-            Text(
-                "Cette semaine : " + (if (cur == 0) "bloquée" else cur?.let { fmtMin(it) + "/jour" } ?: "pas de limite de temps") +
-                    (existing.currentOpens(f)?.let { ", $it ouvertures" } ?: ""),
-                color = DC.Mint, fontWeight = FontWeight.SemiBold
+            Notice(
+                "Cette semaine : " + (if (cur == 0) "bloquée" else cur?.let { fmtMin(it) + " par jour" } ?: "pas de limite de temps") +
+                    (existing.currentOpens(f)?.let { ", $it ouvertures" } ?: "") + ". Les réglages ci-dessous sont ton objectif de fin de programme.",
+                tone = C.accent, bg = C.accentSoft
             )
         }
-        Spacer(Modifier.height(12.dp))
-        SwitchRow("⛔ Bloquer complètement", "Aucun accès pendant le programme", blocked) { blocked = it }
-        if (!blocked) {
-            SwitchRow("⏱️ Limite de temps quotidienne", "Objectif de fin de programme", hasTime) { hasTime = it }
-            if (hasTime) {
-                Text(fmtMin(daily.toInt()), fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
-                Slider(daily, { daily = (it / 5).toInt() * 5f }, valueRange = 5f..240f, colors = sliderColors())
-            }
-            SwitchRow("🚪 Nombre d'ouvertures max", "Par jour", hasOpens) { hasOpens = it }
-            if (hasOpens) {
-                Text("${opens.toInt()} ouvertures", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-                Slider(opens, { opens = it.toInt().toFloat() }, valueRange = 1f..80f, colors = sliderColors())
-            }
-            if (hasTime) {
-                SwitchRow("📅 Enveloppe hebdomadaire", "6 jours de limite pour 7 jours : impose un jour léger", weekly) { weekly = it }
-                SwitchRow("🗓️ Enveloppe mensuelle", "25 jours de limite pour le mois", monthly) { monthly = it }
-            }
-            SwitchRow("🫁 Pause avant ouverture", "Quelques secondes de respiration avant d'entrer", pause) { pause = it }
+        Spacer(Modifier.height(20.dp))
+        Group {
+            SwitchRow("Bloquer complètement", "Aucun accès pendant le programme", blocked) { blocked = it }
         }
-        Spacer(Modifier.height(18.dp))
+        if (!blocked) {
+            Group(footer = if (hasTime) "Objectif final. La limite descend vers lui palier après palier." else null) {
+                SwitchRow("Limite de temps par jour", checked = hasTime) { hasTime = it }
+                if (hasTime) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        BigNumber(fmtMin(daily.toInt()))
+                        Slider(daily, { daily = (it / 5).toInt() * 5f }, valueRange = 5f..240f, colors = sliderColors())
+                    }
+                }
+            }
+            Group {
+                SwitchRow("Nombre d'ouvertures maximum", "Par jour", hasOpens) { hasOpens = it }
+                if (hasOpens) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        BigNumber("${opens.toInt()} ouvertures")
+                        Slider(opens, { opens = it.toInt().toFloat() }, valueRange = 1f..80f, colors = sliderColors())
+                    }
+                }
+            }
+            Group {
+                if (hasTime) {
+                    SwitchRow("Enveloppe hebdomadaire", "6 jours de limite pour 7 : un jour léger imposé", weekly) { weekly = it }
+                    Hairline()
+                    SwitchRow("Enveloppe mensuelle", "25 jours de limite pour le mois", monthly) { monthly = it }
+                    Hairline()
+                }
+                SwitchRow("Pause avant d'ouvrir", "Quelques secondes de respiration", pause) { pause = it }
+            }
+        }
         PrimaryButton("Enregistrer") {
             val final: Int? = if (blocked) 0 else if (hasTime) daily.toInt() else null
             val startD: Int? = if (final == null || final == 0) final else {
@@ -312,15 +312,15 @@ fun AppLimitSheet(pkg: String, label: String, onDismiss: () -> Unit) {
             onDismiss()
         }
         if (existing != null) {
-            Spacer(Modifier.height(10.dp))
-            GhostButton("Retirer cette limite") { askRemove = true }
+            Spacer(Modifier.height(8.dp))
+            SecondaryButton("Retirer cette limite") { askRemove = true }
         }
-        Spacer(Modifier.height(10.dp))
-        Text("Durcir s'applique tout de suite. Assouplir passe par un délai de réflexion.", style = Caption)
+        Spacer(Modifier.height(12.dp))
+        Text("Durcir s'applique tout de suite. Assouplir passe par un délai de réflexion.", style = MaterialTheme.typography.bodySmall, color = C.inkSoft)
     }
     if (askRemove) {
         Confirm(
-            "Retirer la limite ?", "Cette demande prendra effet après ton délai de réflexion. Tu pourras l'annuler d'ici là.", "Demander",
+            "Retirer la limite ?", "La demande prendra effet après ton délai de réflexion. Tu pourras l'annuler d'ici là.", "Demander",
             onOk = { showResult(ctx, Policy.submitRemoveApp(pkg, label)); askRemove = false; onDismiss() },
             onDismiss = { askRemove = false }
         )
@@ -328,51 +328,45 @@ fun AppLimitSheet(pkg: String, label: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-fun AppPickerSheet(onPick: (InstalledApp) -> Unit, onDismiss: () -> Unit) {
+fun AppPickerSheet(onPick: (InstalledApp) -> Unit, onDismiss: () -> Unit, title: String = "Choisir une app") {
     var query by remember { mutableStateOf("") }
     val apps by produceState<List<InstalledApp>>(emptyList()) {
         value = withContext(Dispatchers.IO) {
             val s = Store.value
-            val days = s.history.filter { it.epochDay >= Day.today() - 7 }
             val usage = HashMap<String, Int>()
-            days.forEach { d -> d.apps.forEach { (p, m) -> usage[p] = (usage[p] ?: 0) + m } }
+            s.history.filter { it.epochDay >= Day.today() - 7 }.forEach { d -> d.apps.forEach { (p, m) -> usage[p] = (usage[p] ?: 0) + m } }
             Services.usage.launchableApps()
                 .filter { a -> s.limits.none { it.pkg == a.pkg } }
                 .sortedByDescending { usage[it.pkg] ?: 0 }
         }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = DC.Surface, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.padding(horizontal = 22.dp)) {
-            Text("Ajouter une app", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(12.dp))
+    ModalBottomSheet(
+        onDismissRequest = onDismiss, containerColor = C.bg, contentColor = C.ink,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(Modifier.padding(horizontal = Gutter)) {
+            Text(title, style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(16.dp))
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
-                placeholder = { Text("Rechercher") }, singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = DC.Violet, unfocusedBorderColor = DC.Stroke),
+                placeholder = { Text("Rechercher", color = C.inkFaint) }, singleLine = true,
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = C.inkSoft) },
+                shape = RoundedCornerShape(50), colors = textFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(8.dp))
         }
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp).navigationBarsPadding()) {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 540.dp).navigationBarsPadding()) {
             items(apps.filter { query.isBlank() || it.label.contains(query, ignoreCase = true) }, key = { it.pkg }) { a ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { onPick(a) }.padding(horizontal = 22.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AppIcon(a.pkg, a.label, 40.dp)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(a.label, fontWeight = FontWeight.SemiBold)
-                        Text("${a.category.emoji} ${a.category.label}", style = Caption)
-                    }
+                Box(Modifier.padding(horizontal = 4.dp)) {
+                    ListRow(title = a.label, subtitle = a.category.label, leading = { AppIcon(a.pkg, a.label, 40.dp) }, onClick = { onPick(a) })
                 }
             }
         }
     }
 }
 
-// ---------------- Web ----------------
+// ---------------------------------------------------------------- Web
 
 @Composable
 fun WebLimitSheet(limit: WebLimit, onDismiss: () -> Unit) {
@@ -381,22 +375,31 @@ fun WebLimitSheet(limit: WebLimit, onDismiss: () -> Unit) {
     var blocked by remember { mutableStateOf(limit.finalDaily == 0) }
     var minutes by remember { mutableFloatStateOf(limit.finalDaily.takeIf { it > 0 }?.toFloat() ?: 20f) }
     DSheet(onDismiss) {
-        Text("${limit.category.emoji} ${limit.category.label}", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "S'applique à Chrome, Firefox, Samsung Internet, Brave, Edge, Opera, DuckDuckGo et aux autres navigateurs. Avec le filtre web actif, les sites sont aussi coupés dans toutes les apps.",
-            color = DC.TextDim, style = MaterialTheme.typography.bodySmall
-        )
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(Ico.web(limit.category), C.ink, C.surfaceAlt, 48.dp)
+            Spacer(Modifier.width(14.dp))
+            Text(limit.category.label, style = MaterialTheme.typography.headlineSmall)
+        }
         Spacer(Modifier.height(12.dp))
-        SwitchRow("Activer pour cette catégorie", checked = enabled) { enabled = it }
-        if (enabled) {
-            SwitchRow("⛔ Bloquer complètement", checked = blocked) { blocked = it }
-            if (!blocked) {
-                Text("${fmtMin(minutes.toInt())} par jour", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-                Slider(minutes, { minutes = (it / 5).toInt() * 5f }, valueRange = 5f..180f, colors = sliderColors())
+        Text(
+            "Chrome, Firefox, Samsung Internet, Brave, Edge, Opera, DuckDuckGo et les autres. Avec le filtre web, aussi dans toutes les apps.",
+            style = MaterialTheme.typography.bodyMedium, color = C.inkSoft
+        )
+        Spacer(Modifier.height(20.dp))
+        Group {
+            SwitchRow("Activer pour cette catégorie", checked = enabled) { enabled = it }
+            if (enabled) {
+                Hairline()
+                SwitchRow("Bloquer complètement", checked = blocked) { blocked = it }
+                if (!blocked) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        BigNumber("${fmtMin(minutes.toInt())} par jour")
+                        Slider(minutes, { minutes = (it / 5).toInt() * 5f }, valueRange = 5f..180f, colors = sliderColors())
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(18.dp))
         PrimaryButton("Enregistrer") {
             val final = if (blocked) 0 else minutes.toInt()
             val new = limit.copy(
@@ -407,76 +410,71 @@ fun WebLimitSheet(limit: WebLimit, onDismiss: () -> Unit) {
             showResult(ctx, Policy.submitWebLimit(new))
             onDismiss()
         }
-        Spacer(Modifier.height(8.dp))
-        Text("Les domaines de chaque catégorie : ${app.declic.data.DomainCatalog.domains[limit.category]?.take(8)?.joinToString(", ")}...", style = Caption)
+        Spacer(Modifier.height(12.dp))
+        Text("Exemples : ${DomainCatalog.domains[limit.category]?.take(6)?.joinToString(", ")}...", style = MaterialTheme.typography.bodySmall, color = C.inkSoft)
     }
 }
 
-// ---------------- Plages horaires ----------------
+// ---------------------------------------------------------------- Plages horaires
 
 @Composable
 fun ScheduleSheet(existing: Schedule?, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var name by remember { mutableStateOf(existing?.name ?: "") }
-    var emoji by remember { mutableStateOf(existing?.emoji ?: "🌙") }
+    var key by remember { mutableStateOf(existing?.emoji ?: "🌙") }
     var start by remember { mutableIntStateOf(existing?.start ?: (22 * 60)) }
     var end by remember { mutableIntStateOf(existing?.end ?: (7 * 60)) }
     var days by remember { mutableStateOf(existing?.days ?: (1..7).toList()) }
     var enabled by remember { mutableStateOf(existing?.enabled ?: true) }
     var askRemove by remember { mutableStateOf(false) }
-    DSheet(onDismiss) {
-        Text(if (existing == null) "Nouvelle plage sans écran" else "Plage « ${existing.name} »", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(14.dp))
+    DSheet(onDismiss, if (existing == null) "Nouvelle plage sans écran" else existing.name) {
         OutlinedTextField(
             value = name, onValueChange = { name = it.take(24) },
-            placeholder = { Text("Nom (ex : Dîner en famille)") }, singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = DC.Violet, unfocusedBorderColor = DC.Stroke),
+            placeholder = { Text("Nom, par exemple Dîner en famille", color = C.inkFaint) }, singleLine = true,
+            shape = RoundedCornerShape(18.dp), colors = textFieldColors(),
             modifier = Modifier.fillMaxWidth()
         )
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("🌙", "☀️", "🍽️", "🎯", "📚", "🏃", "👨‍👩‍👧").forEach { e ->
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Ico.scheduleKeys.forEach { k ->
+                val sel = key == k
                 Box(
-                    Modifier.size(42.dp).clip(CircleShape)
-                        .background(if (emoji == e) DC.Violet.copy(alpha = 0.35f) else DC.Surface2)
-                        .clickable { emoji = e },
+                    Modifier.size(42.dp).clip(CircleShape).background(if (sel) C.ink else C.surface).border(1.dp, if (sel) C.ink else C.line, CircleShape).clickable { key = k },
                     contentAlignment = Alignment.Center
-                ) { Text(e, fontSize = 20.sp) }
+                ) { Icon(Ico.schedule(k), null, tint = if (sel) C.bg else C.inkSoft, modifier = Modifier.size(20.dp)) }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        TimeStepper("Début", start) { start = it }
-        Spacer(Modifier.height(10.dp))
-        TimeStepper("Fin", end) { end = it }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Spacer(Modifier.height(20.dp))
+        Group {
+            TimeRow("Début", start) { start = it }
+            Hairline()
+            TimeRow("Fin", end) { end = it }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             listOf("L", "M", "M", "J", "V", "S", "D").forEachIndexed { i, d ->
                 val day = i + 1
                 val sel = day in days
                 Box(
-                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                        .background(if (sel) DC.Violet else DC.Surface2)
-                        .clickable { days = if (sel) days - day else (days + day).sorted() }
-                        .padding(vertical = 10.dp),
+                    Modifier.size(40.dp).clip(CircleShape).background(if (sel) C.ink else C.surface).border(1.dp, if (sel) C.ink else C.line, CircleShape)
+                        .clickable { days = if (sel) days - day else (days + day).sorted() },
                     contentAlignment = Alignment.Center
-                ) { Text(d, fontWeight = FontWeight.Bold) }
+                ) { Text(d, style = MaterialTheme.typography.titleSmall, color = if (sel) C.bg else C.ink) }
             }
         }
-        if (existing != null) SwitchRow("Active", checked = enabled) { enabled = it }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(20.dp))
+        if (existing != null) Group { SwitchRow("Active", checked = enabled) { enabled = it } }
         PrimaryButton("Enregistrer", enabled = days.isNotEmpty() && start != end) {
             val sc = Schedule(
                 id = existing?.id ?: UUID.randomUUID().toString(),
-                name = name.ifBlank { "Plage ${fmtClock(start)}" },
-                emoji = emoji, start = start, end = end, days = days, enabled = enabled
+                name = name.ifBlank { "Plage de ${fmtClock(start)}" },
+                emoji = key, start = start, end = end, days = days, enabled = enabled
             )
             showResult(ctx, Policy.submitSchedule(sc))
             onDismiss()
         }
         if (existing != null) {
-            Spacer(Modifier.height(10.dp))
-            GhostButton("Supprimer cette plage") { askRemove = true }
+            Spacer(Modifier.height(8.dp))
+            SecondaryButton("Supprimer cette plage") { askRemove = true }
         }
     }
     if (askRemove && existing != null) {
@@ -488,32 +486,29 @@ fun ScheduleSheet(existing: Schedule?, onDismiss: () -> Unit) {
     }
 }
 
-// ---------------- Mode Béton ----------------
+// ---------------------------------------------------------------- Mode Béton
 
 @Composable
 fun StrictSheet(onDismiss: () -> Unit) {
     var days by remember { mutableIntStateOf(0) }
-    DSheet(onDismiss) {
-        Text("🧱 Mode Béton", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Pendant la durée choisie :\n• aucune règle ne peut être assouplie\n• les pages des réglages qui permettraient de désactiver, forcer l'arrêt ou désinstaller Déclic se ferment\n• impossible de l'arrêter avant la fin",
-            color = DC.TextDim
-        )
-        Spacer(Modifier.height(18.dp))
+    var confirm by remember { mutableStateOf(false) }
+    DSheet(
+        onDismiss, "Mode Béton",
+        "Pendant la durée choisie, aucune règle ne peut être assouplie et les réglages qui permettraient de désactiver ou désinstaller Déclic se ferment. Impossible de l'arrêter avant la fin."
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf(1 to "24 heures", 3 to "3 jours", 7 to "7 jours", 30 to "30 jours", 90 to "90 jours").forEach { (d, l) ->
-                GhostButton(l) { days = d }
+                OptionRow(l, selected = days == d, multi = false) { days = d }
             }
         }
+        Spacer(Modifier.height(20.dp))
+        PrimaryButton("Activer", enabled = days > 0) { confirm = true }
     }
-    if (days > 0) {
+    if (confirm) {
         Confirm(
-            "Activer le Mode Béton $days jour${if (days > 1) "s" else ""} ?",
-            "Tu ne pourras pas revenir en arrière. C'est le but.",
-            "Je m'engage",
-            onOk = { Policy.startStrict(days); days = 0; onDismiss() },
-            onDismiss = { days = 0 }
+            "Activer le Mode Béton ?", "Tu ne pourras pas revenir en arrière avant la fin. C'est tout l'intérêt.", "Je m'engage",
+            onOk = { Policy.startStrict(days); confirm = false; onDismiss() },
+            onDismiss = { confirm = false }
         )
     }
 }

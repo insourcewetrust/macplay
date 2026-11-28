@@ -2,38 +2,33 @@ package app.declic.ui.main
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.declic.data.Day
 import app.declic.data.DayUsage
+import app.declic.data.InstalledApp
 import app.declic.data.Services
 import app.declic.data.Store
+import app.declic.data.Utilities
 import app.declic.data.fmtClock
 import app.declic.data.fmtDuration
 import app.declic.data.fmtMin
@@ -44,14 +39,18 @@ import app.declic.model.Schedule
 import app.declic.model.WebCategory
 import app.declic.model.WebLimit
 import app.declic.ui.components.AppIcon
-import app.declic.ui.components.DCard
-import app.declic.ui.components.GhostButton
-import app.declic.ui.components.Pill
+import app.declic.ui.components.Group
+import app.declic.ui.components.Hairline
+import app.declic.ui.components.ListRow
 import app.declic.ui.components.PrimaryButton
-import app.declic.ui.components.SectionTitle
+import app.declic.ui.components.Screen
+import app.declic.ui.components.TextAction
+import app.declic.ui.components.Toggle
 import app.declic.ui.components.showResult
-import app.declic.ui.theme.Caption
-import app.declic.ui.theme.DC
+import app.declic.ui.theme.C
+import app.declic.ui.theme.Ico
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun LimitsScreen(usage: DayUsage) {
@@ -68,193 +67,135 @@ fun LimitsScreen(usage: DayUsage) {
     var essentials by remember { mutableStateOf(false) }
     var excludedOpen by remember { mutableStateOf(false) }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-    ) {
-        Spacer(Modifier.height(16.dp))
-        Text("Tes règles", style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.height(4.dp))
-        Text("Durcir : immédiat. Assouplir : après ${delayLabel(s.profile.pace.increaseDelayHours)} de réflexion.", style = Caption)
-        Spacer(Modifier.height(16.dp))
-
-        // Mode Béton
-        if (Policy.isStrict(s, now)) {
-            DCard(highlight = true) {
-                Text("🧱 Mode Béton actif", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Text("Encore ${fmtDuration(s.settings.strictUntil - now)}, jusqu'au ${Day.dateTime(s.settings.strictUntil)}. Tes règles ne peuvent que se durcir.", color = DC.TextDim)
-                Spacer(Modifier.height(10.dp))
-                GhostButton("Prolonger") { strict = true }
-            }
-        } else {
-            DCard(onClick = { strict = true }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("🧱", fontSize = 28.sp)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Activer le Mode Béton", fontWeight = FontWeight.Bold)
-                        Text("Plus aucun retour en arrière possible pendant une durée choisie.", style = Caption)
-                    }
-                }
-            }
+    Screen("Règles", subtitle = "Durcir est immédiat. Assouplir demande ${delayLabel(s.profile.pace.increaseDelayHours)} de réflexion.") {
+        val strictOn = Policy.isStrict(s, now)
+        Group {
+            ListRow(
+                title = if (strictOn) "Mode Béton actif" else "Mode Béton",
+                subtitle = if (strictOn) "Encore ${fmtDuration(s.settings.strictUntil - now)}. Tes règles ne peuvent que se durcir."
+                else "Plus aucun retour en arrière pendant une durée choisie",
+                icon = if (strictOn) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                iconTint = if (strictOn) C.onAccent else C.ink,
+                iconBg = if (strictOn) C.accent else C.surfaceAlt,
+                trailingText = if (strictOn) "Prolonger" else "Activer",
+                trailingColor = C.accent,
+                onClick = { strict = true }
+            )
         }
 
-        // Changements en attente
         if (s.pending.isNotEmpty()) {
-            SectionTitle("⏳ En attente", Modifier.padding(top = 14.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                s.pending.sortedBy { it.applyAt }.forEach { c ->
-                    DCard(padding = 14.dp) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(c.title, fontWeight = FontWeight.SemiBold)
-                                Text("S'appliquera dans ${fmtDuration(c.applyAt - now)}", style = Caption)
-                            }
-                            Text("Annuler", color = DC.Mint, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(8.dp).then(Modifier.clickableNoRipple { Policy.cancelPending(c.id) }))
-                        }
-                    }
-                }
-            }
-        }
-
-        // Budget global
-        SectionTitle("🎯 Budget quotidien total", Modifier.padding(top = 14.dp))
-        DCard {
-            val p = s.program
-            if (p != null) {
-                Text("${fmtMin(ProgramEngine.budget(p))} par jour cette semaine", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Text("Il baisse automatiquement chaque semaine réussie jusqu'à ${fmtMin(p.targetMinutes)}.", style = Caption)
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Bloquer les apps qui distraient une fois le budget atteint", fontWeight = FontWeight.SemiBold)
-                        Text("Les apps essentielles restent accessibles", style = Caption)
-                    }
-                    Switch(
-                        checked = s.settings.totalBudgetEnforced,
-                        onCheckedChange = { showResult(ctx, Policy.submitTotalBudget(it)) },
-                        colors = SwitchDefaults.colors(checkedTrackColor = DC.Violet, uncheckedTrackColor = DC.Surface2)
+            Group("En attente", footer = "Annuler un assouplissement est toujours possible.") {
+                s.pending.sortedBy { it.applyAt }.forEachIndexed { i, c ->
+                    if (i > 0) Hairline()
+                    ListRow(
+                        title = c.title,
+                        subtitle = "S'appliquera dans ${fmtDuration(c.applyAt - now)}",
+                        trailing = { TextAction("Annuler") { Policy.cancelPending(c.id) } }
                     )
                 }
-            } else {
-                Text("Pas de programme en cours.", color = DC.TextDim)
             }
         }
 
-        // Apps
-        SectionTitle("📱 Apps", Modifier.padding(top = 14.dp), action = "+ Ajouter", onAction = { picking = true })
-        if (s.limits.isEmpty()) Text("Aucune app limitée pour l'instant.", color = DC.TextDim)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            s.limits.sortedBy { it.label.lowercase() }.forEach { l ->
-                DCard(padding = 14.dp, onClick = { editApp = l.pkg to l.label }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AppIcon(l.pkg, l.label, 42.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(l.label, fontWeight = FontWeight.SemiBold)
-                            val d = l.currentDaily(f)
-                            val parts = buildList {
-                                when (d) {
-                                    0 -> add("⛔ bloquée")
-                                    null -> {}
-                                    else -> add("${fmtMin(d)}/j")
-                                }
-                                l.currentOpens(f)?.let { add("$it ouv.") }
-                                l.currentWeekly(f)?.let { if (d != 0) add("${fmtMin(it)}/sem") }
-                                if (l.intentionPause) add("🫁")
-                            }
-                            Text(parts.joinToString("  ·  "), style = Caption)
-                            if (l.finalDaily != null && l.finalDaily > 0 && d != null && d > l.finalDaily) {
-                                Text("Objectif final : ${fmtMin(l.finalDaily)}/j", style = Caption, color = DC.Mint)
-                            }
-                        }
-                        Text(fmtMs(usage.appMs[l.pkg] ?: 0L), style = Caption)
+        val p = s.program
+        if (p != null) {
+            Group("Budget du jour", footer = "Il baisse à chaque semaine réussie, jusqu'à ${fmtMin(p.targetMinutes)}.") {
+                ListRow(
+                    title = "${fmtMin(ProgramEngine.budget(p))} par jour cette semaine",
+                    icon = Icons.Rounded.Timer, iconTint = C.ink, iconBg = C.surfaceAlt
+                )
+                Hairline(66.dp)
+                ListRow(
+                    title = "Bloquer une fois le budget atteint",
+                    subtitle = "Les apps qui distraient se ferment, les essentielles restent ouvertes",
+                    trailing = { Toggle(s.settings.totalBudgetEnforced) { showResult(ctx, Policy.submitTotalBudget(it)) } }
+                )
+            }
+        }
+
+        Group("Apps limitées", action = "Ajouter", onAction = { picking = true }) {
+            if (s.limits.isEmpty()) {
+                ListRow("Ajouter une app", icon = Icons.Rounded.Add, onClick = { picking = true })
+            }
+            s.limits.sortedBy { it.label.lowercase() }.forEachIndexed { i, l ->
+                if (i > 0) Hairline(70.dp)
+                val d = l.currentDaily(f)
+                val parts = buildList {
+                    when (d) {
+                        0 -> add("Bloquée")
+                        null -> {}
+                        else -> add("${fmtMin(d)} par jour")
                     }
+                    l.currentOpens(f)?.let { add("$it ouvertures") }
+                    if (l.intentionPause) add("pause")
                 }
+                ListRow(
+                    title = l.label,
+                    subtitle = parts.joinToString(", ") + if (l.finalDaily != null && l.finalDaily > 0 && d != null && d > l.finalDaily) ". Objectif ${fmtMin(l.finalDaily)}" else "",
+                    leading = { AppIcon(l.pkg, l.label, 40.dp) },
+                    trailingText = fmtMs(usage.appMs[l.pkg] ?: 0L),
+                    chevron = true,
+                    onClick = { editApp = l.pkg to l.label }
+                )
             }
         }
 
-        // Web
-        SectionTitle("🌐 Sites web", Modifier.padding(top = 14.dp))
-        DCard {
+        Group(
+            "Sites web",
+            footer = if (s.settings.vpnWanted) "Filtre web actif : blocage dans tous les navigateurs et toutes les apps."
+            else "Active le filtre web dans Moi pour couper ces sites partout, même hors navigateur."
+        ) {
             WebCategory.entries.forEachIndexed { i, c ->
+                if (i > 0) Hairline(66.dp)
                 val w = s.web.firstOrNull { it.category == c }
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 8.dp).then(Modifier.clickableNoRipple { editWeb = w ?: WebLimit(c, finalDaily = 30, enabled = false) }),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(c.emoji, fontSize = 22.sp)
-                    Spacer(Modifier.width(12.dp))
-                    Text(c.label, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                    when {
-                        w == null || !w.enabled -> Text("libre", style = Caption)
-                        w.current(f) == 0 -> Pill("bloqué", DC.Coral)
-                        else -> Pill("${fmtMin(w.current(f))}/j", DC.Mint)
-                    }
+                val txt = when {
+                    w == null || !w.enabled -> "Libre"
+                    w.current(f) == 0 -> "Bloqué"
+                    else -> "${fmtMin(w.current(f))} par jour"
                 }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                if (s.settings.vpnWanted) "Filtre web actif : blocage dans tous les navigateurs et toutes les apps."
-                else "Astuce : active le filtre web dans l'onglet Moi pour bloquer ces sites partout, même hors navigateur.",
-                style = Caption
-            )
-        }
-
-        // Plages
-        SectionTitle("🕰️ Plages sans écran", Modifier.padding(top = 14.dp), action = "+ Ajouter", onAction = { newSched = true })
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            s.schedules.forEach { sc ->
-                DCard(padding = 14.dp, onClick = { editSched = sc }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(sc.emoji, fontSize = 24.sp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(sc.name, fontWeight = FontWeight.SemiBold)
-                            Text("${fmtClock(sc.start)} → ${fmtClock(sc.end)}  ·  ${daysLabel(sc.days)}", style = Caption)
-                        }
-                        Switch(
-                            checked = sc.enabled,
-                            onCheckedChange = { showResult(ctx, Policy.submitSchedule(sc.copy(enabled = it))) },
-                            colors = SwitchDefaults.colors(checkedTrackColor = DC.Violet, uncheckedTrackColor = DC.Surface2)
-                        )
-                    }
-                }
+                ListRow(
+                    title = c.label, icon = Ico.web(c), iconTint = C.ink, iconBg = C.surfaceAlt,
+                    trailingText = txt, trailingColor = if (txt == "Bloqué") C.over else C.inkSoft,
+                    chevron = true,
+                    onClick = { editWeb = w ?: WebLimit(c, finalDaily = 30, enabled = false) }
+                )
             }
         }
 
-        // Utilitaires exclues du temps d'écran
-        SectionTitle("🧭 Ne comptent pas", Modifier.padding(top = 14.dp), action = "Gérer", onAction = { excludedOpen = true })
-        DCard(onClick = { excludedOpen = true }) {
-            Text(
-                s.settings.excluded.take(8).joinToString(", ") { Services.usage.label(it) }.ifBlank { "Aucune app exclue" } +
-                    if (s.settings.excluded.size > 8) "..." else "",
-                color = DC.TextDim
-            )
-            Spacer(Modifier.height(4.dp))
-            Text("GPS, musique, appels... : ni comptées dans ton temps d'écran, ni bloquées.", style = Caption)
+        Group("Plages sans écran", action = "Ajouter", onAction = { newSched = true }) {
+            if (s.schedules.isEmpty()) ListRow("Ajouter une plage", icon = Icons.Rounded.Add, onClick = { newSched = true })
+            s.schedules.forEachIndexed { i, sc ->
+                if (i > 0) Hairline(66.dp)
+                ListRow(
+                    title = sc.name,
+                    subtitle = "${fmtClock(sc.start)} à ${fmtClock(sc.end)}, ${daysLabel(sc.days)}",
+                    icon = Ico.schedule(sc.emoji), iconTint = C.ink, iconBg = C.surfaceAlt,
+                    trailing = { Toggle(sc.enabled) { showResult(ctx, Policy.submitSchedule(sc.copy(enabled = it))) } },
+                    onClick = { editSched = sc }
+                )
+            }
         }
 
-        // Essentielles
-        SectionTitle("✅ Toujours accessibles", Modifier.padding(top = 14.dp), action = "Gérer", onAction = { essentials = true })
-        DCard {
-            Text(
-                s.settings.essentials.take(8).joinToString(", ") { Services.usage.label(it) }.ifBlank { "Aucune" } +
-                    if (s.settings.essentials.size > 8) "..." else "",
-                color = DC.TextDim
+        Group("Exceptions") {
+            ListRow(
+                title = "Ne comptent pas",
+                subtitle = if (s.settings.excluded.isEmpty()) "GPS, musique, appels... ni comptés, ni bloqués" else s.settings.excluded.take(4).joinToString(", ") { Services.usage.label(it) } + if (s.settings.excluded.size > 4) "..." else "",
+                icon = Icons.Rounded.Navigation, iconTint = C.ink, iconBg = C.surfaceAlt,
+                trailingText = "${s.settings.excluded.size}", chevron = true,
+                onClick = { excludedOpen = true }
             )
-            Spacer(Modifier.height(4.dp))
-            Text("Jamais bloquées, même pendant une plage sans écran ou une session focus.", style = Caption)
+            Hairline(66.dp)
+            ListRow(
+                title = "Toujours accessibles",
+                subtitle = "Jamais bloquées, mais comptées dans ton temps",
+                icon = Icons.Rounded.TaskAlt, iconTint = C.ink, iconBg = C.surfaceAlt,
+                trailingText = "${s.settings.essentials.size}", chevron = true,
+                onClick = { essentials = true }
+            )
         }
-        Spacer(Modifier.height(28.dp))
     }
 
     editApp?.let { (pkg, label) -> AppLimitSheet(pkg, label) { editApp = null } }
-    if (picking) AppPickerSheet(onPick = { picking = false; editApp = it.pkg to it.label }, onDismiss = { picking = false })
+    if (picking) AppPickerSheet(onPick = { picking = false; editApp = it.pkg to it.label }, onDismiss = { picking = false }, title = "Limiter une app")
     editWeb?.let { WebLimitSheet(it) { editWeb = null } }
     editSched?.let { ScheduleSheet(it) { editSched = null } }
     if (newSched) ScheduleSheet(null) { newSched = false }
@@ -283,21 +224,18 @@ private fun EssentialsSheet(onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val s by Store.state.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
-    DSheet(onDismiss) {
-        Text("✅ Apps toujours accessibles", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(6.dp))
-        Text("Les apps à risque (réseaux, vidéo, jeux...) ne peuvent y être ajoutées qu'après ton délai de réflexion.", style = Caption)
-        Spacer(Modifier.height(12.dp))
-        s.settings.essentials.forEach { pkg ->
-            val label = Services.usage.label(pkg)
-            Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                AppIcon(pkg, label, 36.dp)
-                Spacer(Modifier.width(12.dp))
-                Text(label, modifier = Modifier.weight(1f))
-                Text("Retirer", color = DC.Coral, modifier = Modifier.clickableNoRipple { showResult(ctx, Policy.submitRemoveEssential(pkg, label)) })
+    DSheet(onDismiss, "Toujours accessibles", "Jamais bloquées, même pendant une plage sans écran. Ajouter une app à risque passe par ton délai de réflexion.") {
+        Group {
+            s.settings.essentials.forEachIndexed { i, pkg ->
+                if (i > 0) Hairline(70.dp)
+                val label = Services.usage.label(pkg)
+                ListRow(
+                    title = label, leading = { AppIcon(pkg, label, 36.dp) },
+                    trailing = { TextAction("Retirer", C.over) { showResult(ctx, Policy.submitRemoveEssential(pkg, label)) } }
+                )
             }
+            if (s.settings.essentials.isEmpty()) ListRow("Aucune app")
         }
-        Spacer(Modifier.height(12.dp))
         PrimaryButton("Ajouter une app") { adding = true }
     }
     if (adding) AppPickerSheet(
@@ -311,51 +249,43 @@ private fun ExcludedSheet(onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val s by Store.state.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
-    val suggestions by androidx.compose.runtime.produceState<List<app.declic.data.InstalledApp>>(emptyList(), s.settings.excluded) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val suggestions by produceState<List<InstalledApp>>(emptyList(), s.settings.excluded) {
+        value = withContext(Dispatchers.IO) {
             Services.usage.launchableApps().filter { a ->
-                a.pkg !in s.settings.excluded && s.limits.none { it.pkg == a.pkg } &&
-                    app.declic.data.Utilities.isUtility(a.pkg, a.category)
+                a.pkg !in s.settings.excluded && s.limits.none { it.pkg == a.pkg } && Utilities.isUtility(a.pkg, a.category)
             }
         }
     }
-    DSheet(onDismiss) {
-        Text("🧭 Apps qui ne comptent pas", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(6.dp))
-        Text("Elles ne sont ni comptées dans ton temps d'écran, ni bloquées. Exclure une app à risque passe par ton délai de réflexion.", style = Caption)
+    DSheet(onDismiss, "Ne comptent pas", "Ni comptées dans ton temps d'écran, ni bloquées. Exclure une app à risque passe par ton délai de réflexion.") {
         if (suggestions.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
-            Text("✨ Suggestions", fontWeight = FontWeight.Bold)
-            suggestions.forEach { a ->
-                Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AppIcon(a.pkg, a.label, 36.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(a.label)
-                        Text(app.declic.data.Utilities.reason(a.pkg, a.category), style = Caption)
-                    }
-                    Text("Exclure", color = DC.Mint, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickableNoRipple { showResult(ctx, Policy.submitExclude(a.pkg, a.label)) })
+            Group("Suggestions") {
+                suggestions.forEachIndexed { i, a ->
+                    if (i > 0) Hairline(70.dp)
+                    ListRow(
+                        title = a.label, subtitle = Utilities.reason(a.pkg, a.category),
+                        leading = { AppIcon(a.pkg, a.label, 36.dp) },
+                        trailing = { TextAction("Exclure") { showResult(ctx, Policy.submitExclude(a.pkg, a.label)) } }
+                    )
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
-        Text("Exclues", fontWeight = FontWeight.Bold)
-        if (s.settings.excluded.isEmpty()) Text("Aucune pour l'instant.", style = Caption)
-        s.settings.excluded.forEach { pkg ->
-            val label = Services.usage.label(pkg)
-            Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                AppIcon(pkg, label, 36.dp)
-                Spacer(Modifier.width(12.dp))
-                Text(label, modifier = Modifier.weight(1f))
-                Text("Recompter", color = DC.Coral, modifier = Modifier.clickableNoRipple { showResult(ctx, Policy.submitInclude(pkg)) })
+        Group("Exclues") {
+            if (s.settings.excluded.isEmpty()) ListRow("Aucune pour l'instant")
+            s.settings.excluded.forEachIndexed { i, pkg ->
+                if (i > 0) Hairline(70.dp)
+                val label = Services.usage.label(pkg)
+                ListRow(
+                    title = label, leading = { AppIcon(pkg, label, 36.dp) },
+                    trailing = { TextAction("Recompter", C.over) { showResult(ctx, Policy.submitInclude(pkg)) } }
+                )
             }
         }
-        Spacer(Modifier.height(12.dp))
         PrimaryButton("Ajouter une autre app") { adding = true }
+        Spacer(Modifier.height(4.dp))
     }
     if (adding) AppPickerSheet(
         onPick = { a -> adding = false; showResult(ctx, Policy.submitExclude(a.pkg, a.label)) },
         onDismiss = { adding = false }
     )
 }
+

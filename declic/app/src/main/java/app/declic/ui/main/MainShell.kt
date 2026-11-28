@@ -9,13 +9,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -28,21 +34,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import app.declic.data.DayUsage
 import app.declic.data.Services
-import app.declic.ui.components.GlowBackground
-import app.declic.ui.theme.DC
+import app.declic.ui.theme.C
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private data class Tab(val label: String, val icon: ImageVector)
+private data class Tab(val label: String, val on: ImageVector, val off: ImageVector)
 
 private val tabs = listOf(
-    Tab("Aujourd'hui", Icons.Rounded.Home),
-    Tab("Progrès", Icons.Rounded.Insights),
-    Tab("Limites", Icons.Rounded.Shield),
-    Tab("Moi", Icons.Rounded.Person)
+    Tab("Aujourd'hui", Icons.Rounded.WbSunny, Icons.Outlined.WbSunny),
+    Tab("Progrès", Icons.Rounded.BarChart, Icons.Outlined.BarChart),
+    Tab("Règles", Icons.Rounded.Shield, Icons.Outlined.Shield),
+    Tab("Moi", Icons.Rounded.Person, Icons.Outlined.Person)
 )
 
 /** Usage du jour, rafraîchi toutes les 30 secondes. */
@@ -61,41 +67,31 @@ fun rememberTodayUsage(): DayUsage {
 fun MainShell() {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val usage = rememberTodayUsage()
-    GlowBackground {
-        Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f)) {
-                AnimatedContent(
-                    targetState = tab,
-                    transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) },
-                    label = "tabs"
-                ) { t ->
-                    when (t) {
-                        0 -> TodayScreen(usage, onOpenLimits = { tab = 2 })
-                        1 -> ProgressScreen()
-                        2 -> LimitsScreen(usage)
-                        else -> MeScreen()
-                    }
+    Column(Modifier.fillMaxSize().background(C.bg)) {
+        Box(Modifier.weight(1f)) {
+            AnimatedContent(targetState = tab, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "tabs") { t ->
+                when (t) {
+                    0 -> TodayScreen(usage, onOpenLimits = { tab = 2 }, onOpenProgress = { tab = 1 })
+                    1 -> ProgressScreen()
+                    2 -> LimitsScreen(usage)
+                    else -> MeScreen()
                 }
             }
-            NavigationBar(
-                containerColor = DC.Surface.copy(alpha = 0.97f),
-                modifier = Modifier.background(DC.Surface)
-            ) {
-                tabs.forEachIndexed { i, t ->
-                    NavigationBarItem(
-                        selected = tab == i,
-                        onClick = { tab = i },
-                        icon = { Icon(t.icon, contentDescription = t.label) },
-                        label = { Text(t.label) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = DC.Text,
-                            selectedTextColor = DC.Text,
-                            indicatorColor = DC.Violet.copy(alpha = 0.35f),
-                            unselectedIconColor = DC.TextFaint,
-                            unselectedTextColor = DC.TextFaint
-                        )
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
+        NavigationBar(containerColor = C.bg, tonalElevation = 0.dp) {
+            tabs.forEachIndexed { i, t ->
+                val sel = tab == i
+                NavigationBarItem(
+                    selected = sel,
+                    onClick = { tab = i },
+                    icon = { Icon(if (sel) t.on else t.off, contentDescription = t.label) },
+                    label = { Text(t.label, style = MaterialTheme.typography.labelMedium) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = C.ink, selectedTextColor = C.ink, indicatorColor = C.surfaceAlt,
+                        unselectedIconColor = C.inkSoft, unselectedTextColor = C.inkSoft
                     )
-                }
+                )
             }
         }
     }

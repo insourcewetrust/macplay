@@ -42,9 +42,9 @@ class StatusWidget : AppWidgetProvider() {
         private val NAMES = intArrayOf(R.id.name1, R.id.name2, R.id.name3, R.id.name4, R.id.name5, R.id.name6)
         private val STATUS = intArrayOf(R.id.status1, R.id.status2, R.id.status3, R.id.status4, R.id.status5, R.id.status6)
 
-        private const val RED = 0xFFFF7A59.toInt()
-        private const val AMBER = 0xFFFFC145.toInt()
-        private const val MINT = 0xFF3EE6B0.toInt()
+        private const val RED = 0xFFE5826A.toInt()
+        private const val AMBER = 0xFFE2A957.toInt()
+        private const val MINT = 0xFF7DC59E.toInt()
 
         private fun short(r: BlockReason): String = when (r) {
             BlockReason.DAILY -> "fini aujourd'hui"
