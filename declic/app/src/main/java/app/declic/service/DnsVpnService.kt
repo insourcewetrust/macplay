@@ -65,6 +65,11 @@ class DnsVpnService : VpnService() {
 
     override fun onRevoke() {
         shutdown()
+        // Un autre VPN (NordVPN, etc.) a pris la place : Android n'en autorise qu'un à la fois.
+        app.declic.work.Notifier.alert(
+            this, 3001, "Filtre web coupé",
+            "Un autre VPN vient de remplacer le filtre de Déclic. Le blocage par barre d'adresse continue, mais les sites ne sont plus coupés dans les autres apps. Réactive le filtre dans l'onglet Moi."
+        )
         super.onRevoke()
     }
 

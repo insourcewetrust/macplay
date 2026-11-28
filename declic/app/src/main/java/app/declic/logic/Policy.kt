@@ -46,6 +46,17 @@ sealed class EditResult {
  */
 object Policy {
 
+    /** Apps VPN connues : en lancer une coupe le filtre DNS de Déclic. */
+    val VPN_APPS = setOf(
+        "com.nordvpn.android", "com.expressvpn.vpn", "ch.protonvpn.android", "com.surfshark.vpnclient.android",
+        "de.mobileconcepts.cyberghost", "free.vpn.unblock.proxy.turbovpn", "com.cloudflare.onedotonedotone",
+        "hotspotshield.android.vpn", "com.privateinternetaccess.android", "net.mullvad.mullvadvpn",
+        "com.tunnelbear.android", "org.torproject.android", "org.torproject.torbrowser", "com.windscribe.vpn",
+        "com.psiphon3", "com.psiphon3.subscription", "com.ixolit.ipvanish", "com.avast.android.secureline",
+        "com.atlasvpn.free.android.proxy.secure", "com.vpn.free.hotspot.secure.vpnify", "com.zaz.vpn",
+        "com.fast.free.unblock.secure.vpn", "com.kaspersky.secure.connection", "com.norton.vpn"
+    )
+
     fun isStrict(s: AppState, now: Long = System.currentTimeMillis()) = now < s.settings.strictUntil
 
     fun activeSchedule(s: AppState, now: Long = System.currentTimeMillis()): Schedule? {
@@ -78,6 +89,9 @@ object Policy {
         now: Long = System.currentTimeMillis()
     ): Verdict {
         if (essential) return Verdict.Allow
+        if (pkg in VPN_APPS && s.settings.vpnWanted && isStrict(s, now)) {
+            return Verdict.Block(BlockReason.PROTECTION, "Ouvrir un autre VPN couperait ton filtre web (Android n'en accepte qu'un à la fois). En Mode Béton, les apps VPN restent fermées.")
+        }
         val limit = s.limits.firstOrNull { it.pkg == pkg }
         val f = ProgramEngine.factor(s.program)
         val distracting = limit != null || cat.risk >= 0.6

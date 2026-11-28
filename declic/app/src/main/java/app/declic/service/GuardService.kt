@@ -105,6 +105,8 @@ class GuardService : AccessibilityService() {
                 check(it, newOpen = false)
                 if (it in URL_BARS) checkWeb(it)
             }
+            sweepPip()
+            app.declic.ui.widget.StatusWidget.refresh(this@GuardService, force = false)
             handler.postDelayed(this, 20_000)
         }
     }
@@ -248,14 +250,62 @@ class GuardService : AccessibilityService() {
     }
 
     private fun block(pkg: String, reason: BlockReason, detail: String, back: Boolean = false) {
-        if (back) performGlobalAction(GLOBAL_ACTION_BACK) else performGlobalAction(GLOBAL_ACTION_HOME)
+        // Pas de retour à l'accueil pour les apps : ça déclencherait le mode réduit (PiP) de YouTube & co.
+        // On recouvre l'app directement, sans "action utilisateur", ce qui empêche l'entrée en PiP.
+        if (back) performGlobalAction(GLOBAL_ACTION_BACK)
         Store.countBlock()
         val i = Intent(this, BlockActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
             .putExtra(BlockActivity.EXTRA_REASON, reason.name)
             .putExtra(BlockActivity.EXTRA_DETAIL, detail)
             .putExtra(BlockActivity.EXTRA_LABEL, if (reason == BlockReason.WEB || reason == BlockReason.PROTECTION) "" else Services.usage.label(pkg))
-        handler.postDelayed({ runCatching { startActivity(i) } }, if (back) 50 else 150)
+        handler.postDelayed({ runCatching { startActivity(i) } }, if (back) 50 else 0)
+        handler.postDelayed({ sweepPip() }, 800)
+        app.declic.ui.widget.StatusWidget.refresh(this)
+    }
+
+    /** Si une app bloquée tourne quand même en mode réduit (PiP), on tente de fermer la fenêtre. */
+    private fun sweepPip() {
+        val list = runCatching { windows }.getOrNull() ?: return
+        for (w in list) {
+            if (!w.isInPictureInPictureMode) continue
+            val root = w.root ?: continue
+            val pkg = root.packageName?.toString() ?: continue
+            if (!isBlockedNow(pkg)) continue
+            if (root.performAction(AccessibilityNodeInfo.ACTION_DISMISS)) continue
+            // Plan B : ouvrir le menu PiP puis appuyer sur "Fermer".
+            root.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            handler.postDelayed({ clickPipClose() }, 450)
+        }
+    }
+
+    private fun clickPipClose() {
+        val list = runCatching { windows }.getOrNull() ?: return
+        val words = listOf("fermer", "close", "ignorer", "dismiss", "quitter")
+        for (w in list) {
+            val root = w.root ?: continue
+            val queue = ArrayDeque<AccessibilityNodeInfo>()
+            queue.add(root)
+            var n = 0
+            while (queue.isNotEmpty() && n++ < 200) {
+                val node = queue.removeFirst()
+                val label = ((node.contentDescription ?: node.text) ?: "").toString().lowercase()
+                if (node.isClickable && words.any { label.contains(it) }) {
+                    node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    return
+                }
+                for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it) }
+            }
+        }
+    }
+
+    private fun isBlockedNow(pkg: String): Boolean {
+        if (isEssential(pkg) || pkg == packageName) return false
+        val s = Store.value
+        val repo = Services.usage
+        val u = repo.today()
+        val v = Policy.evaluateApp(s, pkg, repo.category(pkg), u.appMs[pkg] ?: 0L, u.totalMs, Store.opensToday(pkg), false)
+        return v is Verdict.Block
     }
 
     // ---------------- Navigateurs et réglages ----------------

@@ -108,6 +108,7 @@ object Maintenance {
             DnsVpnService.stop(ctx)
         }
         msgs.forEachIndexed { i, m -> Notifier.coach(ctx, 2000 + i, "Déclic", m) }
+        app.declic.ui.widget.StatusWidget.refresh(ctx)
         if (!notify) return
 
         val hour = Day.hour()

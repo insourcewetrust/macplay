@@ -158,6 +158,8 @@ fun TodayScreen(usage: DayUsage, onOpenLimits: () -> Unit) {
         val limited = s.limits
         if (limited.isNotEmpty()) {
             SectionTitle("Sous contrôle", Modifier.padding(top = 14.dp), action = "Gérer", onAction = onOpenLimits)
+            Text("Astuce : ajoute le widget Déclic sur ton écran d'accueil pour voir quelles apps sont encore ouvrables avant de les lancer.", style = Caption)
+            Spacer(Modifier.height(10.dp))
             val f = ProgramEngine.factor(p)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 limited.sortedByDescending { usage.appMs[it.pkg] ?: 0L }.forEach { l ->

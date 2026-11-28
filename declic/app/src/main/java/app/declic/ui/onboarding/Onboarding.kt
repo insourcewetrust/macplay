@@ -381,7 +381,7 @@ private fun TargetPage(st: OnbState) {
             Text("💡 Bon à savoir", fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             Text(
-                "Le temps d'écran inclut tout (messages, GPS, musique...). Viser 1 h 30 à 2 h par jour est ambitieux mais très atteignable en quelques semaines.",
+                "On parle du temps passé à consommer de l'écran : réseaux, vidéos, jeux, navigation, messages. Les apps utilitaires (GPS, musique, appels...) ne compteront pas, tu les choisiras juste après l'analyse. Viser 1 h à 1 h 30 par jour est ambitieux mais très atteignable en quelques semaines.",
                 color = DC.TextDim, style = MaterialTheme.typography.bodyMedium
             )
         }
