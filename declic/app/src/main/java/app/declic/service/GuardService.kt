@@ -154,8 +154,14 @@ class GuardService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val e = event ?: return
-        val pkg = e.packageName?.toString() ?: return
         if (!Store.value.settings.onboardingDone) return
+        // Une app qui revient au premier plan (après la pause, après une fenêtre système...)
+        // n'envoie pas toujours d'événement "nouvelle fenêtre" : on vérifie la fenêtre active.
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            syncActive()
+            return
+        }
+        val pkg = e.packageName?.toString() ?: return
         when (e.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 if (isTransparent(pkg)) return
@@ -164,7 +170,23 @@ class GuardService : AccessibilityService() {
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
                 if (pkg == currentPkg) inspect(pkg, force = false)
+                else syncActive(throttle = true)
             }
+        }
+    }
+
+    private var lastSync = 0L
+
+    /** Recale l'app au premier plan sur la fenêtre réellement active. */
+    private fun syncActive(throttle: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (throttle && now - lastSync < 400) return
+        lastSync = now
+        val p = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull() ?: return
+        if (isTransparent(p)) return
+        if (p != currentPkg) {
+            onForeground(p)
+            inspect(p, force = true)
         }
     }
 
@@ -195,9 +217,10 @@ class GuardService : AccessibilityService() {
         if (pkg == packageName || isLauncher(pkg)) { lastHop = pkg; return }
 
         // Retour après "Continuer" sur la pause : c'est là que l'ouverture compte.
-        if (prev == packageName && Gate.consume(pkg)) {
+        // Retour après "Continuer" sur la pause : l'ouverture a déjà été comptée par l'écran de pause.
+        if (Gate.consume(pkg)) {
             sessionPassed = pkg
-            Store.addOpen(pkg, 1)
+            lastHop = pkg
             check(pkg, newOpen = false)
             return
         }

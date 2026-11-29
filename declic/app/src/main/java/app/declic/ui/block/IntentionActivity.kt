@@ -66,6 +66,8 @@ class IntentionActivity : ComponentActivity() {
         setContent {
             DeclicTheme {
                 IntentionScreen(pkg, label, remaining, openN, openMax, onRenounce = { renounce(pkg) }, onContinue = {
+                    // L'ouverture compte ici, au moment où tu choisis de continuer.
+                    Store.addOpen(pkg, 1)
                     Gate.grant(pkg)
                     finishAndRemoveTask()
                 })
