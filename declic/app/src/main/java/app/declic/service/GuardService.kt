@@ -165,6 +165,7 @@ class GuardService : AccessibilityService() {
         when (e.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 if (isTransparent(pkg)) return
+                if (pkg != currentPkg && isTrailing(pkg, e.windowId)) return
                 if (pkg != currentPkg) onForeground(pkg)
                 inspect(pkg, force = true)
             }
@@ -177,18 +178,39 @@ class GuardService : AccessibilityService() {
 
     private var lastSync = 0L
 
+    /**
+     * Événement "traînard" de l'app qu'on vient de quitter : sa fenêtre en mode réduit (PiP),
+     * ou un dernier signal juste après le retour à l'accueil. Ce n'est pas une ouverture.
+     */
+    private fun isTrailing(pkg: String, windowId: Int): Boolean {
+        val pip = runCatching { windows.firstOrNull { it.id == windowId }?.isInPictureInPictureMode == true }.getOrDefault(false)
+        if (pip) return true
+        val now = System.currentTimeMillis()
+        val cur = currentPkg
+        return cur != null && isLauncher(cur) && now - leftHomeAt < 1_500 && now - (lastLeft[pkg] ?: 0L) < 2_500
+    }
+
     /** Recale l'app au premier plan sur la fenêtre réellement active. */
     private fun syncActive(throttle: Boolean = false) {
         val now = System.currentTimeMillis()
         if (throttle && now - lastSync < 400) return
         lastSync = now
         val p = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull() ?: return
-        if (isTransparent(p)) return
-        if (p != currentPkg) {
-            onForeground(p)
-            inspect(p, force = true)
-        }
+        if (isTransparent(p) || p == currentPkg) return
+        // La fenêtre active peut être "en retard" pendant une animation (geste vers l'accueil...).
+        // On ne s'en sert donc que dans deux cas sûrs :
+        // 1) retour à l'accueil, 2) sortie d'un écran Déclic (pause, blocage) vers l'app qui était derrière.
+        // Une vraie ouverture d'app passe toujours par un événement "nouvelle fenêtre".
+        val toLauncher = isLauncher(p)
+        val leavingDeclic = currentPkg == packageName && p != packageName && now - leftHomeAt > 1_500
+        if (!toLauncher && !leavingDeclic) return
+        if (toLauncher) leftHomeAt = now
+        onForeground(p)
+        if (!toLauncher) inspect(p, force = true)
     }
+
+    /** Moment où l'accueil est passé au premier plan (pour ignorer les fenêtres "en retard"). */
+    private var leftHomeAt = 0L
 
     private fun isTransparent(pkg: String): Boolean {
         if (pkg == "com.android.systemui" || pkg == "android") return true
@@ -214,6 +236,7 @@ class GuardService : AccessibilityService() {
         currentPkg = pkg
         foreground = pkg
         nextCheck?.let { handler.removeCallbacks(it) }
+        if (isLauncher(pkg)) leftHomeAt = now
         if (pkg == packageName || isLauncher(pkg)) { lastHop = pkg; return }
 
         // Retour après "Continuer" sur la pause : c'est là que l'ouverture compte.
