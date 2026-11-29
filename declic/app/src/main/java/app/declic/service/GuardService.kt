@@ -434,7 +434,8 @@ class GuardService : AccessibilityService() {
         val root = rootInActiveWindow ?: return null
         for (id in URL_BARS[pkg].orEmpty()) {
             val node = root.findAccessibilityNodeInfosByViewId(id)?.firstOrNull() ?: continue
-            if (node.isFocused) return null // l'utilisateur est en train de taper
+            // Même active (juste après avoir validé une adresse), la barre contient le bon domaine.
+            // Pendant la frappe, un texte partiel ("faceb") n'est pas un domaine et est ignoré.
             DomainCatalog.hostFromUrlBar(node.text?.toString())?.let { return it }
         }
         val queue = ArrayDeque<AccessibilityNodeInfo>()
@@ -443,7 +444,7 @@ class GuardService : AccessibilityService() {
         while (queue.isNotEmpty() && n++ < 250) {
             val node = queue.removeFirst()
             val id = node.viewIdResourceName?.lowercase() ?: ""
-            if (id.isNotEmpty() && URL_HINTS.any { id.contains(it) } && !node.isFocused) {
+            if (id.isNotEmpty() && URL_HINTS.any { id.contains(it) }) {
                 DomainCatalog.hostFromUrlBar(node.text?.toString())?.let { return it }
             }
             for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it) }
@@ -464,11 +465,19 @@ class GuardService : AccessibilityService() {
         // Le site affiché doit lui-même être dans la catégorie bloquée. Une vidéo YouTube intégrée
         // dans une page normale est coupée en silence par le filtre, sans écran de blocage.
         val shown = readHost(fg)
-        if (shown == null) {
-            if (!retry) handler.postDelayed({ showDnsBlock(host, cat, retry = true) }, 1_200)
+        if (shown == null && !retry) {
+            handler.postDelayed({ showDnsBlock(host, cat, retry = true) }, 1_200)
             return
         }
-        if (DomainCatalog.categoryOf(shown) != cat) return
+        if (shown != null) {
+            if (DomainCatalog.categoryOf(shown) != cat) return
+        } else {
+            // Barre d'adresse illisible : on n'affiche l'écran que pour le domaine principal du site
+            // (facebook.com, www./m.facebook.com), pas pour les pubs et widgets (connect., static., analytics.).
+            val main = base.removePrefix("m.")
+            val isMainDomain = DomainCatalog.domains[cat]?.contains(main) == true
+            if (!isMainDomain) return
+        }
         lastDnsBlock = now
         dnsBlockedAt[base] = now
         val v = Policy.webVerdict(Store.value, cat, Store.webMsToday(cat))
