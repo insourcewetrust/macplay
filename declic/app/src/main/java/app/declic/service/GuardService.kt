@@ -455,12 +455,20 @@ class GuardService : AccessibilityService() {
     private val dnsBlockedAt = HashMap<String, Long>()
 
     /** Le filtre DNS a coupé un domaine : si l'utilisateur est dans un navigateur, on lui dit pourquoi. */
-    private fun showDnsBlock(host: String, cat: WebCategory) {
+    private fun showDnsBlock(host: String, cat: WebCategory, retry: Boolean = false) {
         val fg = foreground ?: return
         if (!isBrowserPkg(fg)) return
         val now = System.currentTimeMillis()
         val base = host.removePrefix("www.")
         if (now - lastDnsBlock < 6_000 || now - (dnsBlockedAt[base] ?: 0L) < 20_000) return
+        // Le site affiché doit lui-même être dans la catégorie bloquée. Une vidéo YouTube intégrée
+        // dans une page normale est coupée en silence par le filtre, sans écran de blocage.
+        val shown = readHost(fg)
+        if (shown == null) {
+            if (!retry) handler.postDelayed({ showDnsBlock(host, cat, retry = true) }, 1_200)
+            return
+        }
+        if (DomainCatalog.categoryOf(shown) != cat) return
         lastDnsBlock = now
         dnsBlockedAt[base] = now
         val v = Policy.webVerdict(Store.value, cat, Store.webMsToday(cat))
