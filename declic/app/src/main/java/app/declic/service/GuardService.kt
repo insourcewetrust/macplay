@@ -216,7 +216,16 @@ class GuardService : AccessibilityService() {
         if (pkg == "com.android.systemui" || pkg == "android") return true
         val ign = Services.usage.ignored
         // Les claviers sont "transparents" ; le launcher, lui, marque bien une sortie d'app.
-        return pkg in ign && pkg != packageName && !isLauncher(pkg)
+        if (pkg in ign && pkg != packageName && !isLauncher(pkg)) return true
+        // Fenêtres système sans icône d'app (bouton de rotation, panneau latéral, services Google,
+        // surcouches du fabricant...) : elles passent par-dessus l'app sans qu'on la quitte.
+        return pkg != packageName && !isLauncher(pkg) && pkg !in PROTECTED_PKGS && !isLaunchable(pkg)
+    }
+
+    private val launchable = HashMap<String, Boolean>()
+
+    private fun isLaunchable(pkg: String): Boolean = launchable.getOrPut(pkg) {
+        runCatching { packageManager.getLaunchIntentForPackage(pkg) != null }.getOrDefault(true)
     }
 
     private val launchers: Set<String> by lazy {
@@ -250,7 +259,9 @@ class GuardService : AccessibilityService() {
         // Aller-retour éclair via une fenêtre système (permission, partage, assistant...) : même session.
         val hop = lastHop
         lastHop = pkg
-        val continuation = now - (lastLeft[pkg] ?: 0L) < 5_000 && hop != null && hop != packageName && !isLauncher(hop) && hop != pkg
+        // Revenir dans une app moins de 30 s après l'avoir quittée sans passer par l'accueil
+        // (autre app ouverte un instant, partage, lien...) reste la même session : pas de pause, pas d'ouverture.
+        val continuation = now - (lastLeft[pkg] ?: 0L) < 30_000 && hop != null && hop != packageName && !isLauncher(hop) && hop != pkg
         if (continuation) {
             check(pkg, newOpen = false)
             return
