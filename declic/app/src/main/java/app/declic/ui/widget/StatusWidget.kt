@@ -77,7 +77,7 @@ class StatusWidget : AppWidgetProvider() {
             val sched = Policy.activeSchedule(s, System.currentTimeMillis())
             val header = when {
                 System.currentTimeMillis() < s.focusUntil -> "🎧 Session focus en cours"
-                sched != null -> "${sched.emoji} ${sched.name} jusqu'à ${fmtClock(sched.end)}"
+                sched != null -> "${sched.name} jusqu'à ${fmtClock(sched.end)}"
                 else -> "Ce que tu peux encore ouvrir aujourd'hui"
             }
             views.setTextViewText(R.id.header, header)

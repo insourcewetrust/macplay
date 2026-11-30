@@ -76,17 +76,32 @@ object Policy {
         }
     }
 
+    private fun covers(sc: Schedule, minute: Int, dow: Int, prevDow: Int): Boolean {
+        if (!sc.enabled || sc.start == sc.end) return false
+        return if (sc.start < sc.end) minute in sc.start until sc.end && dow in sc.days
+        else (minute >= sc.start && dow in sc.days) || (minute < sc.end && prevDow in sc.days)
+    }
+
+    /**
+     * Plage sans écran en cours. Les plages qui s'enchaînent (Coucher jusqu'à 8h puis Réveil serein
+     * jusqu'à 8h45) sont fusionnées : on annonce directement la vraie heure de fin.
+     */
     fun activeSchedule(s: AppState, now: Long = System.currentTimeMillis()): Schedule? {
         val minute = Day.minuteOfDay()
         val today = Day.of(now)
-        val dow = Day.dayOfWeek(today)
-        val yesterdayDow = Day.dayOfWeek(today - 1)
-        return s.schedules.firstOrNull { sc ->
-            if (!sc.enabled) return@firstOrNull false
-            if (sc.start == sc.end) return@firstOrNull false
-            if (sc.start < sc.end) minute in sc.start until sc.end && dow in sc.days
-            else (minute >= sc.start && dow in sc.days) || (minute < sc.end && yesterdayDow in sc.days)
+        val first = s.schedules.firstOrNull { covers(it, minute, Day.dayOfWeek(today), Day.dayOfWeek(today - 1)) } ?: return null
+        var merged = first
+        val used = mutableSetOf(first.id)
+        repeat(4) {
+            val end = merged.end
+            val endDay = if (end > minute) today else today + 1
+            val next = s.schedules.firstOrNull {
+                it.id !in used && covers(it, end, Day.dayOfWeek(endDay), Day.dayOfWeek(endDay - 1))
+            } ?: return merged
+            used += next.id
+            merged = merged.copy(name = "${merged.name} puis ${next.name}", end = next.end)
         }
+        return merged
     }
 
     fun isDistracting(s: AppState, pkg: String, cat: AppCategory): Boolean =
@@ -175,7 +190,7 @@ object Policy {
                 return Verdict.Block(BlockReason.FOCUS, "Ta session focus se termine à ${Day.dateTime(s.focusUntil).substringAfter("à ")}. Tiens bon, c'est presque fini.")
             }
             activeSchedule(s, now)?.let { sc ->
-                return Verdict.Block(BlockReason.SCHEDULE, "${sc.emoji} ${sc.name} jusqu'à ${fmtClock(sc.end)}. Ton téléphone se repose, toi aussi.")
+                return Verdict.Block(BlockReason.SCHEDULE, "${sc.name} jusqu'à ${fmtClock(sc.end)}. Ton téléphone se repose, toi aussi.")
             }
         }
 
@@ -221,9 +236,9 @@ object Policy {
     }
 
     fun webVerdict(s: AppState, cat: WebCategory, msToday: Long, now: Long = System.currentTimeMillis()): Verdict {
-        if (now < s.focusUntil) return Verdict.Block(BlockReason.FOCUS, "${cat.emoji} ${cat.label} : en pause pendant ta session focus.")
+        if (now < s.focusUntil) return Verdict.Block(BlockReason.FOCUS, "${cat.label} : en pause pendant ta session focus.")
         activeSchedule(s, now)?.let { sc ->
-            return Verdict.Block(BlockReason.SCHEDULE, "${cat.emoji} ${cat.label} : en pause pendant « ${sc.name} » jusqu'à ${fmtClock(sc.end)}.")
+            return Verdict.Block(BlockReason.SCHEDULE, "${cat.label} : en pause pendant « ${sc.name} » jusqu'à ${fmtClock(sc.end)}.")
         }
         val l = s.web.firstOrNull { it.category == cat && it.enabled } ?: return Verdict.Allow
         val lim = l.current(ProgramEngine.factor(s.program))
