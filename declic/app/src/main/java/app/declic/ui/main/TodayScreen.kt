@@ -70,7 +70,7 @@ fun TodayScreen(usage: DayUsage, onOpenLimits: () -> Unit, onOpenProgress: () ->
     var showFocus by remember { mutableStateOf(false) }
     var showCheckin by remember { mutableStateOf(false) }
     var openApp by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var showDetail by remember { mutableStateOf(false) }
+    val nav = LocalNav.current
     val streak = ProgramEngine.streak(s, today)
     val hour = Day.hour()
     val hello = when {
@@ -100,7 +100,7 @@ fun TodayScreen(usage: DayUsage, onOpenLimits: () -> Unit, onOpenProgress: () ->
         }
 
         // Héros : le budget du jour
-        Card(padding = 24.dp, onClick = { showDetail = true }) {
+        Card(padding = 24.dp, onClick = { nav.push(Route.Day) }) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val prog = if (budget != null && budget > 0) usedMin / budget.toFloat() else 0f
                 Ring(progress = prog, size = 216.dp, stroke = 10.dp) {
@@ -168,7 +168,7 @@ fun TodayScreen(usage: DayUsage, onOpenLimits: () -> Unit, onOpenProgress: () ->
             Group("Tes apps", action = "Gérer", onAction = onOpenLimits, footer = "Ajoute le widget Déclic sur ton écran d'accueil pour voir ce qui reste ouvrable avant de lancer une app.") {
                 s.limits.sortedByDescending { usage.appMs[it.pkg] ?: 0L }.forEachIndexed { i, l ->
                     if (i > 0) Hairline(70.dp)
-                    AppStatusRow(s, l, usage) { openApp = l.pkg to l.label }
+                    AppStatusRow(s, l, usage) { nav.push(Route.App(l.pkg)) }
                 }
             }
         }
@@ -209,7 +209,6 @@ fun TodayScreen(usage: DayUsage, onOpenLimits: () -> Unit, onOpenProgress: () ->
     if (showFocus) FocusSheet { showFocus = false }
     if (showCheckin) CheckInSheet { showCheckin = false }
     openApp?.let { (pkg, label) -> AppLimitSheet(pkg, label) { openApp = null } }
-    if (showDetail) DayDetailSheet(usage) { showDetail = false }
 }
 
 @Composable

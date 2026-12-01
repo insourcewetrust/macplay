@@ -32,6 +32,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -67,11 +71,33 @@ fun rememberTodayUsage(): DayUsage {
 fun MainShell() {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val usage = rememberTodayUsage()
+    var stack by remember { mutableStateOf(listOf<Route>()) }
+    val nav = remember { Nav(push = { r -> stack = stack + r }, pop = { stack = stack.dropLast(1) }) }
+    CompositionLocalProvider(LocalNav provides nav) {
+        val top = stack.lastOrNull()
+        if (top != null) {
+            BackHandler { nav.pop() }
+            Box(Modifier.fillMaxSize().background(C.bg)) {
+                AnimatedContent(targetState = stack.size to top, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) }, label = "pages") { (_, r) ->
+                    when (r) {
+                        Route.Day -> DayDetailPage(usage) { nav.pop() }
+                        is Route.App -> AppDetailPage(r.pkg, usage) { nav.pop() }
+                        is Route.Cat -> CategoryDetailPage(r.cat, usage) { nav.pop() }
+                    }
+                }
+                app.declic.ui.components.FeedbackHost()
+            }
+        } else Tabs(tab, { tab = it }, usage)
+    }
+}
+
+@Composable
+private fun Tabs(tab: Int, setTab: (Int) -> Unit, usage: DayUsage) {
     Column(Modifier.fillMaxSize().background(C.bg)) {
         Box(Modifier.weight(1f)) {
             AnimatedContent(targetState = tab, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "tabs") { t ->
                 when (t) {
-                    0 -> TodayScreen(usage, onOpenLimits = { tab = 2 }, onOpenProgress = { tab = 1 })
+                    0 -> TodayScreen(usage, onOpenLimits = { setTab(2) }, onOpenProgress = { setTab(1) })
                     1 -> ProgressScreen()
                     2 -> LimitsScreen(usage)
                     else -> MeScreen()
@@ -85,7 +111,7 @@ fun MainShell() {
                 val sel = tab == i
                 NavigationBarItem(
                     selected = sel,
-                    onClick = { tab = i },
+                    onClick = { setTab(i) },
                     icon = { Icon(if (sel) t.on else t.off, contentDescription = t.label) },
                     label = { Text(t.label, style = MaterialTheme.typography.labelMedium) },
                     colors = NavigationBarItemDefaults.colors(

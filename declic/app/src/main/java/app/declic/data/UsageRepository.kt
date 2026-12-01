@@ -206,6 +206,49 @@ class UsageRepository(private val ctx: Context) {
         return DayUsage(total, appMs, opens, hourly, hasData)
     }
 
+    /** Une visite d'une app : de son ouverture à sa sortie (les allers-retours de moins de 3 s sont fusionnés). */
+    data class Session(val start: Long, val end: Long) {
+        val ms: Long get() = end - start
+    }
+
+    fun sessions(pkg: String, start: Long, end: Long): List<Session> {
+        if (!hasPermission()) return emptyList()
+        val realEnd = min(end, System.currentTimeMillis())
+        val events = runCatching { usm.queryEvents(start - 3 * 3_600_000L, realEnd) }.getOrNull() ?: return emptyList()
+        val out = ArrayList<Session>()
+        var openAt: Long? = null
+        var lastEnd = 0L
+        fun close(at: Long) {
+            val s0 = openAt ?: return
+            openAt = null
+            lastEnd = at
+            val a = max(s0, start)
+            val b = min(at, realEnd)
+            if (b - a >= 1_000) out += Session(a, b)
+        }
+        val e = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(e)
+            val p = e.packageName ?: continue
+            val t = e.timeStamp
+            @Suppress("DEPRECATION")
+            when (e.eventType) {
+                UsageEvents.Event.MOVE_TO_FOREGROUND -> {
+                    if (p == pkg) {
+                        if (openAt == null) {
+                            if (out.isNotEmpty() && t - lastEnd < 3_000 && out.last().end >= lastEnd - 1) openAt = out.removeAt(out.size - 1).start
+                            else openAt = t
+                        }
+                    } else close(t)
+                }
+                UsageEvents.Event.MOVE_TO_BACKGROUND -> if (p == pkg) close(t)
+                SCREEN_NON_INTERACTIVE, KEYGUARD_SHOWN, DEVICE_SHUTDOWN -> close(t)
+            }
+        }
+        close(realEnd)
+        return out
+    }
+
     /** Agrégat approximatif (sans ouvertures) pour les jours trop anciens pour les événements détaillés. */
     fun aggregate(start: Long, end: Long): Map<String, Long> {
         if (!hasPermission()) return emptyMap()

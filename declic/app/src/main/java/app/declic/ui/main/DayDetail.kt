@@ -1,5 +1,6 @@
 package app.declic.ui.main
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -107,7 +109,8 @@ private fun tips(s: AppState, apps: List<AppMin>, total: Int, budget: Int?, hour
 }
 
 @Composable
-fun DayDetailSheet(usage: DayUsage, onDismiss: () -> Unit) {
+fun DayDetailPage(usage: DayUsage, onBack: () -> Unit) {
+    val nav = LocalNav.current
     val s = Store.value
     val repo = Services.usage
     val today = Day.today()
@@ -128,7 +131,7 @@ fun DayDetailSheet(usage: DayUsage, onDismiss: () -> Unit) {
     val cats = apps.groupBy { it.cat }.map { (c, l) -> c to l.sumOf { it.min } }.sortedByDescending { it.second }
     val tipList = remember(usage) { tips(s, apps, total, budget, hourly, avg7) }
 
-    DSheet(onDismiss, "Ta journée en détail", "Aujourd'hui, ${Day.long(today).lowercase()}") {
+    Page("Ta journée en détail", overline = Day.long(today), onBack = onBack) {
         Card(color = C.surface) {
             Row {
                 StatCell(fmtMin(total), if (budget != null) "sur ${fmtMin(budget)} de budget" else "d'écran", Modifier.weight(1f), color = if (budget != null && total > budget) C.over else C.ink)
@@ -168,11 +171,11 @@ fun DayDetailSheet(usage: DayUsage, onDismiss: () -> Unit) {
         }
 
         if (cats.isNotEmpty()) {
-            Group("Par type") {
+            Group("Par type", footer = "Touche un type pour voir les apps qu'il contient.") {
                 val max = cats.first().second.coerceAtLeast(1)
                 cats.forEachIndexed { i, (c, m) ->
                     if (i > 0) Hairline(66.dp)
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clickable { nav.push(Route.Cat(c)) }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconTile(Ico.category(c), C.ink, C.surfaceAlt)
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
@@ -203,12 +206,12 @@ fun DayDetailSheet(usage: DayUsage, onDismiss: () -> Unit) {
         }
 
         if (apps.isNotEmpty()) {
-            Group("Par app", footer = "Touche une app pour régler sa limite.") {
+            Group("Par app", footer = "Touche une app pour voir son comportement.") {
                 apps.take(15).forEachIndexed { i, a ->
                     if (i > 0) Hairline(70.dp)
                     val limited = s.limits.any { it.pkg == a.pkg }
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        Modifier.fillMaxWidth().clickable { nav.push(Route.App(a.pkg)) }.padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AppIcon(a.pkg, a.label, 36.dp)
@@ -223,7 +226,7 @@ fun DayDetailSheet(usage: DayUsage, onDismiss: () -> Unit) {
                                 style = MaterialTheme.typography.bodySmall, color = C.inkSoft
                             )
                         }
-                        TextAction(if (limited) "Régler" else "Limiter", color = C.accent) { editApp = a.pkg to a.label }
+                        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.ChevronRight, null, tint = C.inkFaint)
                     }
                 }
             }
