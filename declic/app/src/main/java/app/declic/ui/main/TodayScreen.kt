@@ -70,6 +70,7 @@ fun TodayScreen(usage: DayUsage, onOpenLimits: () -> Unit, onOpenProgress: () ->
     var showFocus by remember { mutableStateOf(false) }
     var showCheckin by remember { mutableStateOf(false) }
     var openApp by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var showDetail by remember { mutableStateOf(false) }
     val streak = ProgramEngine.streak(s, today)
     val hour = Day.hour()
     val hello = when {
@@ -99,7 +100,7 @@ fun TodayScreen(usage: DayUsage, onOpenLimits: () -> Unit, onOpenProgress: () ->
         }
 
         // Héros : le budget du jour
-        Card(padding = 24.dp) {
+        Card(padding = 24.dp, onClick = { showDetail = true }) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val prog = if (budget != null && budget > 0) usedMin / budget.toFloat() else 0f
                 Ring(progress = prog, size = 216.dp, stroke = 10.dp) {
@@ -127,6 +128,12 @@ fun TodayScreen(usage: DayUsage, onOpenLimits: () -> Unit, onOpenProgress: () ->
                     )
                 }
             }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "Voir le détail de ma journée",
+                style = MaterialTheme.typography.labelLarge, color = C.accent,
+                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
+            )
         }
         Spacer(Modifier.height(12.dp))
 
@@ -202,6 +209,7 @@ fun TodayScreen(usage: DayUsage, onOpenLimits: () -> Unit, onOpenProgress: () ->
     if (showFocus) FocusSheet { showFocus = false }
     if (showCheckin) CheckInSheet { showCheckin = false }
     openApp?.let { (pkg, label) -> AppLimitSheet(pkg, label) { openApp = null } }
+    if (showDetail) DayDetailSheet(usage) { showDetail = false }
 }
 
 @Composable
