@@ -290,5 +290,19 @@ data class AppState(
     val focusUntil: Long = 0,
     val totalRenounced: Int = 0,
     val totalPauses: Int = 0,
+    /** Pass d'urgence utilisés, et pass en cours. */
+    val passes: List<PassUse> = emptyList(),
+    val passPkg: String? = null,
+    val passUntil: Long = 0,
     val totalBlocks: Int = 0
+)
+
+@Serializable
+data class PassUse(
+    val at: Long,
+    val epochDay: Long,
+    val pkg: String,
+    val label: String,
+    val minutes: Int,
+    val reason: String
 )

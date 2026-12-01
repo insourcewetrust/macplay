@@ -1,6 +1,18 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package app.declic.ui.block
 
 import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import app.declic.logic.Policy
+import app.declic.ui.components.HoldButton
+import app.declic.ui.components.SecondaryButton
+import app.declic.ui.components.SelectChip
+import app.declic.ui.components.TextAction
+import app.declic.ui.main.DSheet
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -111,7 +123,7 @@ class BlockActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = goHome()
         })
-        setContent { DeclicTheme { BlockScreen(reason, detail, label, pkg) { goHome() } } }
+        setContent { DeclicTheme { BlockScreen(reason, detail, label, pkg, onHome = { goHome() }, onPassUsed = { reopen() }) } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -124,6 +136,13 @@ class BlockActivity : ComponentActivity() {
         detail = i?.getStringExtra(EXTRA_DETAIL) ?: ""
         label = i?.getStringExtra(EXTRA_LABEL) ?: ""
         pkg = i?.getStringExtra(EXTRA_PKG) ?: ""
+    }
+
+    /** Pass utilisé : on rouvre l'app là où elle en était. */
+    private fun reopen() {
+        val i = packageManager.getLaunchIntentForPackage(pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (i != null) runCatching { startActivity(i) }
+        finishAndRemoveTask()
     }
 
     private fun goHome() {
@@ -147,8 +166,9 @@ private fun headline(reason: BlockReason, label: String): String = when (reason)
 }
 
 @Composable
-private fun BlockScreen(reason: BlockReason, detail: String, label: String, pkg: String, onHome: () -> Unit) {
+private fun BlockScreen(reason: BlockReason, detail: String, label: String, pkg: String, onHome: () -> Unit, onPassUsed: () -> Unit) {
     val s = Store.value
+    var showPass by remember { mutableStateOf(false) }
     val quote = remember { QUOTES.random() }
     val alts = remember { ALTERNATIVES.shuffled().take(3) }
     var visible by remember { mutableStateOf(false) }
@@ -209,6 +229,53 @@ private fun BlockScreen(reason: BlockReason, detail: String, label: String, pkg:
                 style = MaterialTheme.typography.bodySmall, color = C.inkSoft, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
             )
             PrimaryButton(if (countdown > 0) "Respire  ·  $countdown" else "Retour à l'accueil", enabled = countdown == 0, onClick = onHome)
+            if (pkg.isNotBlank()) {
+                val refusal = Policy.passRefusal(s, reason)
+                if (refusal == null) {
+                    TextAction(
+                        "Vraie urgence ? Utiliser un pass (${Policy.passesLeft(s)} restant${if (Policy.passesLeft(s) > 1) "s" else ""})",
+                        color = C.inkSoft,
+                        modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp)
+                    ) { showPass = true }
+                } else if (reason != BlockReason.WEB && reason != BlockReason.PROTECTION) {
+                    Text(refusal, style = MaterialTheme.typography.bodySmall, color = C.inkFaint, modifier = Modifier.padding(start = 4.dp, top = 10.dp))
+                }
+            }
+        }
+    }
+    if (showPass) PassSheet(pkg, label, onDismiss = { showPass = false }, onUsed = onPassUsed)
+}
+
+/** Pass d'urgence : une sortie de secours limitée, réfléchie et tracée. */
+@Composable
+private fun PassSheet(pkg: String, label: String, onDismiss: () -> Unit, onUsed: () -> Unit) {
+    val s = Store.value
+    var why by remember { mutableStateOf<String?>(null) }
+    var minutes by remember { mutableIntStateOf(0) }
+    DSheet(
+        onDismiss, "Pass d'urgence",
+        "Pour une vraie tâche : vendre un objet, payer, répondre au travail. Il te reste ${Policy.passesLeft(s)} pass cette semaine. Le temps passé compte quand même dans ton écran."
+    ) {
+        Overline("Pour quoi faire ?")
+        Spacer(Modifier.height(10.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Une tâche pratique", "Le travail", "Une vraie urgence").forEach { r -> SelectChip(r, why == r) { why = r } }
+        }
+        Spacer(Modifier.height(20.dp))
+        Overline("Combien de temps ?")
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(5, 10, 15).forEach { m -> SelectChip("$m min", minutes == m) { minutes = m } }
+        }
+        Spacer(Modifier.height(24.dp))
+        val reason = why
+        if (reason != null && minutes > 0) {
+            HoldButton("Maintiens pour utiliser 1 pass") {
+                Policy.usePass(pkg, label, minutes, reason)
+                onUsed()
+            }
+        } else {
+            SecondaryButton("Choisis une raison et une durée", enabled = false) {}
         }
     }
 }

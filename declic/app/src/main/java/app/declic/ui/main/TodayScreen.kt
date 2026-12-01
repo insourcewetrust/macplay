@@ -242,6 +242,7 @@ private fun StatusLine(s: AppState) {
         if (s.today.epochDay == Day.today() && s.today.hiddenNotifs > 0) add("${s.today.hiddenNotifs} notification${if (s.today.hiddenNotifs > 1) "s" else ""} d'apps bloquées mise${if (s.today.hiddenNotifs > 1) "s" else ""} en sommeil")
         if (now < s.focusUntil) add("Session focus jusqu'à ${Day.dateTime(s.focusUntil).substringAfter("à ")}")
         if (sched != null) add("${sched.name} jusqu'à ${fmtClock(sched.end)}")
+        if (s.passPkg != null && now < s.passUntil) add("Pass d'urgence sur ${app.declic.data.Services.usage.label(s.passPkg)} jusqu'à ${Day.dateTime(s.passUntil).substringAfter("à ")}")
         if (Policy.isStrict(s, now)) add("Mode Béton encore ${fmtDuration(s.settings.strictUntil - now)}")
         if (s.pending.isNotEmpty()) add("${s.pending.size} assouplissement${if (s.pending.size > 1) "s" else ""} en attente")
     }

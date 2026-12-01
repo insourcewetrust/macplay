@@ -180,6 +180,8 @@ object Policy {
         now: Long = System.currentTimeMillis()
     ): Verdict {
         if (essential) return Verdict.Allow
+        // Pass d'urgence en cours : accès temporaire, le temps compte quand même.
+        if (s.passPkg == pkg && now < s.passUntil) return Verdict.Limited(s.passUntil - now)
         val limit = s.limits.firstOrNull { it.pkg == pkg }
         val f = ProgramEngine.factor(s.program)
         val distracting = limit != null || cat.risk >= 0.6
@@ -378,6 +380,34 @@ object Policy {
     fun submitInclude(pkg: String): EditResult {
         app.declic.data.Exclusions.set(Store.value.settings.excluded - pkg)
         return EditResult.Applied
+    }
+
+    // ---------------- Pass d'urgence ----------------
+
+    fun passesPerWeek(s: AppState): Int = when (s.profile.pace) {
+        app.declic.model.Pace.DOUX -> 3
+        app.declic.model.Pace.EQUILIBRE -> 2
+        app.declic.model.Pace.INTENSE -> 1
+    }
+
+    fun passesLeft(s: AppState, today: Long = Day.today()): Int =
+        (passesPerWeek(s) - s.passes.count { it.epochDay >= Day.weekStart(today) }).coerceAtLeast(0)
+
+    /** null si un pass est possible, sinon la raison. */
+    fun passRefusal(s: AppState, reason: BlockReason, now: Long = System.currentTimeMillis()): String? = when {
+        reason == BlockReason.BLOCKED_APP || reason == BlockReason.PROTECTION || reason == BlockReason.WEB -> "Pas de pass pour une app bloquée pendant tout le programme."
+        isStrict(s, now) -> "Pas de pass d'urgence en Mode Béton : c'est tout son principe."
+        passesLeft(s) == 0 -> "Plus de pass d'urgence cette semaine. Ils se rechargent lundi."
+        else -> null
+    }
+
+    fun usePass(pkg: String, label: String, minutes: Int, reason: String) = Store.update { s ->
+        val now = System.currentTimeMillis()
+        s.copy(
+            passes = s.passes + app.declic.model.PassUse(now, Day.of(now), pkg, label, minutes, reason),
+            passPkg = pkg,
+            passUntil = now + minutes * 60_000L
+        )
     }
 
     fun submitStopProgram(): EditResult = loosen("Arrêter le programme") { it.copy(stopProgram = true) }

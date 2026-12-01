@@ -296,6 +296,7 @@ fun ProgressScreen() {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Card(Modifier.weight(1f), padding = 16.dp) { StatCell("${s.totalRenounced}", "fois où tu as renoncé de toi-même", color = C.accent) }
             Card(Modifier.weight(1f), padding = 16.dp) { StatCell("${s.totalBlocks}", "tentatives bloquées") }
+            Card(Modifier.weight(1f), padding = 16.dp) { StatCell("${s.passes.size}", "pass d'urgence utilisés") }
         }
     }
 }
