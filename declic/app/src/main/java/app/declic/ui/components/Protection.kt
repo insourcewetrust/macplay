@@ -81,13 +81,38 @@ fun openAppDetails(ctx: Context) {
     }
 }
 
+/** Message important à afficher en entier (fenêtre de dialogue, pas une notification tronquée). */
+object Feedback {
+    val message = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
+}
+
 fun showResult(ctx: Context, r: EditResult) {
-    val msg = when (r) {
-        EditResult.Applied -> "C'est enregistré"
-        is EditResult.Scheduled -> "Assouplissement programmé pour ${Day.dateTime(r.applyAt)}. Tu peux encore l'annuler d'ici là."
-        is EditResult.Refused -> r.why
+    when (r) {
+        EditResult.Applied -> Toast.makeText(ctx, "C'est enregistré", Toast.LENGTH_SHORT).show()
+        is EditResult.Scheduled -> Feedback.message.value = "C'est programmé" to
+            "Ce changement assouplit tes règles, il s'appliquera donc après ton délai de réflexion : le ${Day.dateTime(r.applyAt)}.\n\nD'ici là, tu peux l'annuler dans Règles, section « En attente ». En cas de besoin immédiat, le pass d'urgence est sur l'écran de blocage."
+        is EditResult.Refused -> Feedback.message.value = "Pas possible pour l'instant" to r.why
     }
-    Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+}
+
+@Composable
+fun FeedbackHost() {
+    val m by Feedback.message.collectAsStateWithLifecycle()
+    val msg = m ?: return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { Feedback.message.value = null },
+        containerColor = C.surface,
+        titleContentColor = C.ink,
+        textContentColor = C.inkSoft,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
+        title = { androidx.compose.material3.Text(msg.first, style = androidx.compose.material3.MaterialTheme.typography.headlineSmall) },
+        text = { androidx.compose.material3.Text(msg.second, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium) },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { Feedback.message.value = null }) {
+                androidx.compose.material3.Text("Compris", style = androidx.compose.material3.MaterialTheme.typography.labelLarge, color = C.accent)
+            }
+        }
+    )
 }
 
 @Composable

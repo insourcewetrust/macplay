@@ -78,6 +78,7 @@ fun MainShell() {
                 }
             }
         }
+        app.declic.ui.components.FeedbackHost()
         Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
         NavigationBar(containerColor = C.bg, tonalElevation = 0.dp) {
             tabs.forEachIndexed { i, t ->
