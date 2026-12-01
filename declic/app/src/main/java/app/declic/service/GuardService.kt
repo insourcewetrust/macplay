@@ -441,13 +441,14 @@ class GuardService : AccessibilityService() {
      * Lit le domaine affiché dans la barre d'adresse. 1) identifiants connus, 2) recherche générique
      * d'un champ "url/omnibox/location" (navigateurs inconnus, identifiants renommés par une mise à jour).
      */
-    private fun readHost(pkg: String): String? {
-        val root = rootInActiveWindow ?: return null
+    /** État de la barre d'adresse : domaine lu, et si l'utilisateur est en train de la modifier. */
+    private data class Bar(val host: String?, val editing: Boolean, val found: Boolean)
+
+    private fun readBar(pkg: String): Bar {
+        val root = rootInActiveWindow ?: return Bar(null, false, false)
         for (id in URL_BARS[pkg].orEmpty()) {
             val node = root.findAccessibilityNodeInfosByViewId(id)?.firstOrNull() ?: continue
-            // Même active (juste après avoir validé une adresse), la barre contient le bon domaine.
-            // Pendant la frappe, un texte partiel ("faceb") n'est pas un domaine et est ignoré.
-            DomainCatalog.hostFromUrlBar(node.text?.toString())?.let { return it }
+            return Bar(DomainCatalog.hostFromUrlBar(node.text?.toString()), node.isFocused, true)
         }
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
@@ -456,38 +457,51 @@ class GuardService : AccessibilityService() {
             val node = queue.removeFirst()
             val id = node.viewIdResourceName?.lowercase() ?: ""
             if (id.isNotEmpty() && URL_HINTS.any { id.contains(it) }) {
-                DomainCatalog.hostFromUrlBar(node.text?.toString())?.let { return it }
+                val h = DomainCatalog.hostFromUrlBar(node.text?.toString())
+                if (h != null || node.isFocused) return Bar(h, node.isFocused, true)
             }
             for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it) }
         }
-        return null
+        return Bar(null, false, false)
+    }
+
+    /** Domaine du site réellement ouvert. null pendant la frappe : ce que tu tapes n'est pas encore une visite. */
+    private fun readHost(pkg: String): String? {
+        val b = readBar(pkg)
+        return if (b.editing) null else b.host
     }
 
     private var lastDnsBlock = 0L
     private val dnsBlockedAt = HashMap<String, Long>()
 
     /** Le filtre DNS a coupé un domaine : si l'utilisateur est dans un navigateur, on lui dit pourquoi. */
-    private fun showDnsBlock(host: String, cat: WebCategory, retry: Boolean = false) {
+    private fun showDnsBlock(host: String, cat: WebCategory, attempt: Int = 0) {
         val fg = foreground ?: return
         if (!isBrowserPkg(fg)) return
         val now = System.currentTimeMillis()
         val base = host.removePrefix("www.")
         if (now - lastDnsBlock < 6_000 || now - (dnsBlockedAt[base] ?: 0L) < 20_000) return
-        // Le site affiché doit lui-même être dans la catégorie bloquée. Une vidéo YouTube intégrée
-        // dans une page normale est coupée en silence par le filtre, sans écran de blocage.
-        val shown = readHost(fg)
-        if (shown == null && !retry) {
-            handler.postDelayed({ showDnsBlock(host, cat, retry = true) }, 1_200)
+        val bar = readBar(fg)
+        // Pendant la frappe, le navigateur précharge déjà les adresses : ce n'est pas une visite.
+        // On attend que tu valides (la barre n'est plus en édition) avant de décider.
+        if (bar.editing) {
+            if (attempt < 5) handler.postDelayed({ showDnsBlock(host, cat, attempt + 1) }, 1_500)
             return
         }
+        if (bar.host == null && attempt == 0) {
+            handler.postDelayed({ showDnsBlock(host, cat, 1) }, 1_200)
+            return
+        }
+        // Le site affiché doit lui-même être dans la catégorie bloquée. Une vidéo ou une pub intégrée
+        // dans une page normale est coupée en silence par le filtre, sans écran de blocage.
+        val shown = bar.host
         if (shown != null) {
             if (DomainCatalog.categoryOf(shown) != cat) return
         } else {
-            // Barre d'adresse illisible : on n'affiche l'écran que pour le domaine principal du site
+            // Barre d'adresse illisible : écran seulement pour le domaine principal du site
             // (facebook.com, www./m.facebook.com), pas pour les pubs et widgets (connect., static., analytics.).
             val main = base.removePrefix("m.")
-            val isMainDomain = DomainCatalog.domains[cat]?.contains(main) == true
-            if (!isMainDomain) return
+            if (DomainCatalog.domains[cat]?.contains(main) != true) return
         }
         lastDnsBlock = now
         dnsBlockedAt[base] = now
