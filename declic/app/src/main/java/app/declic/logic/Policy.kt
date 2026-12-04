@@ -355,8 +355,13 @@ object Policy {
     fun submitAddEssential(pkg: String, label: String): EditResult {
         val s = Store.value
         val cat = app.declic.data.Services.usage.category(pkg)
-        if (cat.risk < 0.6 && s.limits.none { it.pkg == pkg }) {
-            Store.update { it.copy(settings = it.settings.copy(essentials = (it.settings.essentials + pkg).distinct())) }
+        if ((cat.risk < 0.6 && s.limits.none { it.pkg == pkg }) || (cat == AppCategory.MESSAGERIE && !isStrict(s))) {
+            Store.update {
+                it.copy(
+                    limits = it.limits.filter { l -> l.pkg != pkg },
+                    settings = it.settings.copy(essentials = (it.settings.essentials + pkg).distinct())
+                )
+            }
             return EditResult.Applied
         }
         val limited = s.limits.any { it.pkg == pkg }
@@ -372,8 +377,10 @@ object Policy {
         val s = Store.value
         val cat = app.declic.data.Services.usage.category(pkg)
         val limited = s.limits.any { it.pkg == pkg }
-        val safe = (app.declic.data.Utilities.isUtility(pkg, cat) || cat.risk < 0.6) && !limited
+        val safe = ((app.declic.data.Utilities.isUtility(pkg, cat) || cat.risk < 0.6) && !limited) ||
+            (cat == AppCategory.MESSAGERIE && !isStrict(s))
         if (safe) {
+            if (limited) Store.update { st -> st.copy(limits = st.limits.filter { it.pkg != pkg }) }
             app.declic.data.Exclusions.set(s.settings.excluded + pkg)
             return EditResult.Applied
         }
@@ -432,8 +439,19 @@ object Policy {
     /** Annuler un assouplissement en attente est toujours permis (c'est plus strict). */
     fun cancelPending(id: String) = Store.update { s -> s.copy(pending = s.pending.filter { it.id != id }) }
 
+    /** Messageries : communiquer n'est pas le problème, on peut les libérer sans délai (hors Mode Béton). */
+    private fun isMessaging(pkg: String?): Boolean =
+        pkg != null && runCatching { app.declic.data.Services.usage.category(pkg) == AppCategory.MESSAGERIE }.getOrDefault(false)
+
+    private fun isMessagingChange(c: PendingChange): Boolean {
+        val pkgs = listOfNotNull(c.addExcluded, c.addEssential, c.removePkg)
+        val onlyThat = c.appLimit == null && c.webLimit == null && c.schedule == null && c.removeScheduleId == null &&
+            c.totalBudgetEnforced == null && !c.stopProgram && !c.vpnOff
+        return onlyThat && pkgs.isNotEmpty() && pkgs.all { isMessaging(it) }
+    }
+
     fun applyDue(s: AppState, now: Long): AppState {
-        val (due, rest) = s.pending.partition { it.applyAt <= now }
+        val (due, rest) = s.pending.partition { it.applyAt <= now || isMessagingChange(it) }
         if (due.isEmpty()) return s
         var st = s.copy(pending = rest)
         for (c in due) {
