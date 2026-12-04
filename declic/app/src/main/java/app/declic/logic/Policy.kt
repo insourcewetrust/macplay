@@ -359,7 +359,10 @@ object Policy {
             Store.update { it.copy(settings = it.settings.copy(essentials = (it.settings.essentials + pkg).distinct())) }
             return EditResult.Applied
         }
-        return loosen("Rendre $label toujours accessible") { it.copy(addEssential = pkg) }
+        val limited = s.limits.any { it.pkg == pkg }
+        return loosen(if (limited) "Ne plus limiter $label et la rendre toujours accessible" else "Rendre $label toujours accessible") {
+            it.copy(addEssential = pkg, removePkg = if (limited) pkg else null)
+        }
     }
 
     fun submitVpnOff(): EditResult = loosen("Couper le filtre web") { it.copy(vpnOff = true) }
@@ -368,12 +371,16 @@ object Policy {
     fun submitExclude(pkg: String, label: String): EditResult {
         val s = Store.value
         val cat = app.declic.data.Services.usage.category(pkg)
-        val safe = (app.declic.data.Utilities.isUtility(pkg, cat) || cat.risk < 0.6) && s.limits.none { it.pkg == pkg }
+        val limited = s.limits.any { it.pkg == pkg }
+        val safe = (app.declic.data.Utilities.isUtility(pkg, cat) || cat.risk < 0.6) && !limited
         if (safe) {
             app.declic.data.Exclusions.set(s.settings.excluded + pkg)
             return EditResult.Applied
         }
-        return loosen("Ne plus compter $label dans le temps d'écran") { it.copy(addExcluded = pkg) }
+        // App limitée : l'exclure retire aussi sa limite, c'est un assouplissement.
+        return loosen(if (limited) "Ne plus limiter ni compter $label" else "Ne plus compter $label dans le temps d'écran") {
+            it.copy(addExcluded = pkg, removePkg = if (limited) pkg else null)
+        }
     }
 
     /** Recompter une app est plus strict : toujours immédiat. */

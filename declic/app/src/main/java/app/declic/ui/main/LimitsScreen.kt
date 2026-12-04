@@ -223,7 +223,7 @@ private fun EssentialsSheet(onDismiss: () -> Unit) {
     }
     if (adding) AppPickerSheet(
         onPick = { a -> adding = false; showResult(ctx, Policy.submitAddEssential(a.pkg, a.label)) },
-        onDismiss = { adding = false }
+        onDismiss = { adding = false }, title = "Toujours accessible", includeLimited = true
     )
 }
 
@@ -235,7 +235,10 @@ private fun ExcludedSheet(onDismiss: () -> Unit) {
     val suggestions by produceState<List<InstalledApp>>(emptyList(), s.settings.excluded) {
         value = withContext(Dispatchers.IO) {
             Services.usage.launchableApps().filter { a ->
-                a.pkg !in s.settings.excluded && s.limits.none { it.pkg == a.pkg } && Utilities.isUtility(a.pkg, a.category)
+                a.pkg !in s.settings.excluded && (
+                    (s.limits.none { it.pkg == a.pkg } && Utilities.isUtility(a.pkg, a.category)) ||
+                        (a.category == app.declic.model.AppCategory.MESSAGERIE && app.declic.model.AppCategory.MESSAGERIE !in s.profile.sinks)
+                    )
             }
         }
     }
@@ -245,7 +248,8 @@ private fun ExcludedSheet(onDismiss: () -> Unit) {
                 suggestions.forEachIndexed { i, a ->
                     if (i > 0) Hairline(70.dp)
                     ListRow(
-                        title = a.label, subtitle = Utilities.reason(a.pkg, a.category),
+                        title = a.label,
+                        subtitle = if (a.category == app.declic.model.AppCategory.MESSAGERIE) "Communiquer avec tes proches, ce n'est pas du scroll." else Utilities.reason(a.pkg, a.category),
                         leading = { AppIcon(a.pkg, a.label, 36.dp) },
                         trailing = { TextAction("Exclure") { showResult(ctx, Policy.submitExclude(a.pkg, a.label)) } }
                     )
@@ -268,7 +272,7 @@ private fun ExcludedSheet(onDismiss: () -> Unit) {
     }
     if (adding) AppPickerSheet(
         onPick = { a -> adding = false; showResult(ctx, Policy.submitExclude(a.pkg, a.label)) },
-        onDismiss = { adding = false }
+        onDismiss = { adding = false }, title = "Ne pas compter", includeLimited = true
     )
 }
 

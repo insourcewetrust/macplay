@@ -330,7 +330,7 @@ fun AppLimitSheet(pkg: String, label: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-fun AppPickerSheet(onPick: (InstalledApp) -> Unit, onDismiss: () -> Unit, title: String = "Choisir une app") {
+fun AppPickerSheet(onPick: (InstalledApp) -> Unit, onDismiss: () -> Unit, title: String = "Choisir une app", includeLimited: Boolean = false) {
     var query by remember { mutableStateOf("") }
     val apps by produceState<List<InstalledApp>>(emptyList()) {
         value = withContext(Dispatchers.IO) {
@@ -338,7 +338,7 @@ fun AppPickerSheet(onPick: (InstalledApp) -> Unit, onDismiss: () -> Unit, title:
             val usage = HashMap<String, Int>()
             s.history.filter { it.epochDay >= Day.today() - 7 }.forEach { d -> d.apps.forEach { (p, m) -> usage[p] = (usage[p] ?: 0) + m } }
             Services.usage.launchableApps()
-                .filter { a -> s.limits.none { it.pkg == a.pkg } }
+                .filter { a -> includeLimited || s.limits.none { it.pkg == a.pkg } }
                 .sortedByDescending { usage[it.pkg] ?: 0 }
         }
     }
@@ -361,7 +361,7 @@ fun AppPickerSheet(onPick: (InstalledApp) -> Unit, onDismiss: () -> Unit, title:
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 540.dp).navigationBarsPadding()) {
             items(apps.filter { query.isBlank() || it.label.contains(query, ignoreCase = true) }, key = { it.pkg }) { a ->
                 Box(Modifier.padding(horizontal = 4.dp)) {
-                    ListRow(title = a.label, subtitle = a.category.label, leading = { AppIcon(a.pkg, a.label, 40.dp) }, onClick = { onPick(a) })
+                    ListRow(title = a.label, subtitle = a.category.label + if (Store.value.limits.any { it.pkg == a.pkg }) ", limitée en ce moment" else "", leading = { AppIcon(a.pkg, a.label, 40.dp) }, onClick = { onPick(a) })
                 }
             }
         }

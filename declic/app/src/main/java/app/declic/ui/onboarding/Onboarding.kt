@@ -560,6 +560,8 @@ private fun AnalysisPage(st: OnbState) {
             val m = used[a.pkg] ?: 0
             when {
                 Utilities.isUtility(a.pkg, a.category) -> ExclCandidate(a.pkg, a.label, a.category, m, true, Utilities.reason(a.pkg, a.category))
+                m > 0 && a.category == AppCategory.MESSAGERIE ->
+                    ExclCandidate(a.pkg, a.label, a.category, m, AppCategory.MESSAGERIE !in st.profile.sinks, "Communiquer avec tes proches. Coche-la si pour toi ce n'est pas du temps d'écran.")
                 m > 0 && (a.category == AppCategory.PRODUCTIVITE || a.category == AppCategory.AUTRE) ->
                     ExclCandidate(a.pkg, a.label, a.category, m, false, "Peu addictive. Outil ou temps d'écran, à toi de voir.")
                 else -> null

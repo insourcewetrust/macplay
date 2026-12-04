@@ -94,6 +94,8 @@ object Recommender {
 
         val limits = mutableListOf<Suggestion<AppLimit>>()
         for ((s, score) in scored) {
+            // Messageries : on ne les limite que si tu les as toi-même citées comme un piège.
+            if (s.category == AppCategory.MESSAGERIE && AppCategory.MESSAGERIE !in p.sinks) continue
             val forcedBlock = s.category == AppCategory.ADULTE ||
                 (s.category == AppCategory.PARIS && (Goal.ADDICTION in p.goals || AppCategory.PARIS in p.sinks))
             if (!forcedBlock && (score < 8 || limits.size >= 8)) continue
