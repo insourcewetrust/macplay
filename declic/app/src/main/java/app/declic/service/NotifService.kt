@@ -53,11 +53,13 @@ class NotifService : NotificationListenerService() {
         if (pkg == packageName || sbn.isOngoing) return
         val s = Store.value
         if (!s.settings.onboardingDone) return
-        if (s.limits.none { it.pkg == pkg }) return
         if (pkg in s.settings.essentials || pkg in s.settings.excluded) return
         val repo = Services.usage
+        // Toutes les apps qui distraient (pas seulement celles avec une limite) : budget du jour,
+        // plage sans écran ou focus peuvent aussi les bloquer.
         val u = repo.today()
-        val v = Policy.evaluateApp(s, pkg, repo.category(pkg), u.appMs[pkg] ?: 0L, u.totalMs, Store.opensToday(pkg), false)
+        // Une notification pousse à une nouvelle ouverture : on évalue cette ouverture-là.
+        val v = Policy.evaluateApp(s, pkg, repo.category(pkg), u.appMs[pkg] ?: 0L, u.totalMs, Store.opensToday(pkg) + 1, false)
         if (v !is Verdict.Block) return
         val now = System.currentTimeMillis()
         val until = Policy.blockedUntil(s, v.reason, now)
