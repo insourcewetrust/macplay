@@ -122,6 +122,43 @@ class UsageRepository(private val ctx: Context) {
 
     fun invalidate() { cache = null }
 
+    // ---- App réellement au premier plan, lue dans l'historique d'Android (source fiable) ----
+    private var fgPkg: String? = null
+    private var fgPaused = false
+    private var screenOff = false
+    private var locked = false
+    private var fgQueryAt = 0L
+
+    /**
+     * L'app au premier plan en ce moment, ou null si l'écran est éteint, verrouillé,
+     * ou en pleine transition (une app vient de passer en arrière-plan sans qu'une autre ait pris la main).
+     * Lecture incrémentale : seuls les événements depuis la dernière lecture sont parcourus.
+     */
+    @Synchronized
+    fun foregroundNow(): String? {
+        if (!hasPermission()) return null
+        val now = System.currentTimeMillis()
+        val from = if (fgQueryAt == 0L) now - 3 * 3_600_000L else fgQueryAt - 2_000
+        val events = runCatching { usm.queryEvents(from, now) }.getOrNull()
+        if (events != null) {
+            val e = UsageEvents.Event()
+            while (events.hasNextEvent()) {
+                events.getNextEvent(e)
+                @Suppress("DEPRECATION")
+                when (e.eventType) {
+                    UsageEvents.Event.MOVE_TO_FOREGROUND -> { fgPkg = e.packageName; fgPaused = false }
+                    UsageEvents.Event.MOVE_TO_BACKGROUND -> if (e.packageName == fgPkg) fgPaused = true
+                    SCREEN_INTERACTIVE -> screenOff = false
+                    SCREEN_NON_INTERACTIVE -> screenOff = true
+                    KEYGUARD_SHOWN -> locked = true
+                    KEYGUARD_HIDDEN -> locked = false
+                }
+            }
+            fgQueryAt = now
+        }
+        return if (screenOff || locked || fgPaused) null else fgPkg
+    }
+
     fun day(epochDay: Long): DayUsage = compute(Day.start(epochDay), Day.start(epochDay + 1))
 
     /**
@@ -259,7 +296,9 @@ class UsageRepository(private val ctx: Context) {
 
     companion object {
         const val SCREEN_NON_INTERACTIVE = 16
+        const val SCREEN_INTERACTIVE = 15
         const val KEYGUARD_SHOWN = 17
+        const val KEYGUARD_HIDDEN = 18
         const val DEVICE_SHUTDOWN = 26
     }
 }

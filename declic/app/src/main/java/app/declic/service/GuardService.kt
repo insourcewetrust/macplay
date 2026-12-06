@@ -114,23 +114,55 @@ class GuardService : AccessibilityService() {
     private var webSince = 0L
     private var lastUrlScan = 0L
     private var lastProtectScan = 0L
-    private var nextCheck: Runnable? = null
     private var webHostForMsg: String? = null
-    private var lastBlockPkg: String? = null
-    private val lastLeft = HashMap<String, Long>()
-    private var lastHop: String? = null
-    private var lastBlockAt = 0L
 
-    private val tick = object : Runnable {
+    // ---------------- Moteur d'application des règles ----------------
+    // Les événements d'accessibilité ne sont plus que des déclencheurs : l'app réellement au premier
+    // plan est lue dans l'historique d'utilisation d'Android, insensible aux animations, au mode
+    // réduit, à la rotation et au multitâche. Le contrôle tourne aussi en continu toutes les 2 s
+    // écran allumé : revenir par le multitâche ne permet plus de passer entre les mailles.
+
+    private var screenOn = true
+    /** Dernière fois qu'on est passé par l'accueil ou un écran Déclic (marque la fin d'une visite). */
+    private var homeAt = 0L
+    /** Quand chaque app a été quittée pour la dernière fois. */
+    private val lastLeft = HashMap<String, Long>()
+    /** App dont le blocage a déjà été compté pour la visite en cours. */
+    private var blockedSession: String? = null
+    private var lastLaunch = 0L
+
+    private val ticker = object : Runnable {
         override fun run() {
-            flushWeb()
-            currentPkg?.let {
-                check(it, newOpen = false)
-                if (it in URL_BARS) checkWeb(it)
+            if (screenOn) {
+                evaluate()
+                // Temps web et limites web : toutes les 10 s suffisent.
+                if (++webTick % 5 == 0) {
+                    flushWeb()
+                    currentPkg?.let { if (isBrowserPkg(it)) checkWeb(it) }
+                }
+                app.declic.ui.widget.StatusWidget.refresh(this@GuardService, force = false)
             }
-            sweepPip()
-            app.declic.ui.widget.StatusWidget.refresh(this@GuardService, force = false)
-            handler.postDelayed(this, 20_000)
+            handler.postDelayed(this, 2_000)
+        }
+    }
+
+    private var webTick = 0
+    private var lastWebBlockHost: String? = null
+    private var lastWebBlockAt = 0L
+
+    private val evalSoon = Runnable { evaluate() }
+
+    private fun trigger() {
+        handler.removeCallbacks(evalSoon)
+        handler.postDelayed(evalSoon, 250)
+    }
+
+    private val screenReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            when (i.action) {
+                Intent.ACTION_SCREEN_OFF -> { screenOn = false; flushWeb() }
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> { screenOn = true; trigger() }
+            }
         }
     }
 
@@ -139,13 +171,20 @@ class GuardService : AccessibilityService() {
         Services.init(this)
         running = true
         instance = this
-        handler.removeCallbacks(tick)
-        handler.postDelayed(tick, 20_000)
+        runCatching {
+            val f = android.content.IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT)
+            }
+            androidx.core.content.ContextCompat.registerReceiver(this, screenReceiver, f, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
     }
 
     override fun onDestroy() {
         running = false
         instance = null
+        runCatching { unregisterReceiver(screenReceiver) }
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -155,62 +194,62 @@ class GuardService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val e = event ?: return
         if (!Store.value.settings.onboardingDone) return
-        // Une app qui revient au premier plan (après la pause, après une fenêtre système...)
-        // n'envoie pas toujours d'événement "nouvelle fenêtre" : on vérifie la fenêtre active.
-        if (e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            syncActive()
-            return
-        }
-        val pkg = e.packageName?.toString() ?: return
         when (e.eventType) {
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-                if (isTransparent(pkg)) return
-                if (pkg != currentPkg && isTrailing(pkg, e.windowId)) return
-                if (pkg != currentPkg) onForeground(pkg)
-                inspect(pkg, force = true)
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+                trigger()
+                val pkg = e.packageName?.toString() ?: return
+                if (pkg == currentPkg) inspect(pkg, force = true)
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                val pkg = e.packageName?.toString() ?: return
                 if (pkg == currentPkg) inspect(pkg, force = false)
-                else syncActive(throttle = true)
             }
         }
     }
 
-    private var lastSync = 0L
-
-    /**
-     * Événement "traînard" de l'app qu'on vient de quitter : sa fenêtre en mode réduit (PiP),
-     * ou un dernier signal juste après le retour à l'accueil. Ce n'est pas une ouverture.
-     */
-    private fun isTrailing(pkg: String, windowId: Int): Boolean {
-        val pip = runCatching { windows.firstOrNull { it.id == windowId }?.isInPictureInPictureMode == true }.getOrDefault(false)
-        if (pip) return true
-        val now = System.currentTimeMillis()
-        val cur = currentPkg
-        return cur != null && isLauncher(cur) && now - leftHomeAt < 1_500 && now - (lastLeft[pkg] ?: 0L) < 2_500
+    /** Vérifie l'app réellement au premier plan et applique les règles. */
+    private fun evaluate() {
+        if (!Store.value.settings.onboardingDone) return
+        val fg = Services.usage.foregroundNow() ?: return
+        if (fg != currentPkg) onForegroundChanged(fg)
+        else if (isRealApp(fg)) check(fg, newOpen = false)
     }
 
-    /** Recale l'app au premier plan sur la fenêtre réellement active. */
-    private fun syncActive(throttle: Boolean = false) {
-        val now = System.currentTimeMillis()
-        if (throttle && now - lastSync < 400) return
-        lastSync = now
-        val p = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull() ?: return
-        if (isTransparent(p) || p == currentPkg) return
-        // La fenêtre active peut être "en retard" pendant une animation (geste vers l'accueil...).
-        // On ne s'en sert donc que dans deux cas sûrs :
-        // 1) retour à l'accueil, 2) sortie d'un écran Déclic (pause, blocage) vers l'app qui était derrière.
-        // Une vraie ouverture d'app passe toujours par un événement "nouvelle fenêtre".
-        val toLauncher = isLauncher(p)
-        val leavingDeclic = currentPkg == packageName && p != packageName && now - leftHomeAt > 1_500
-        if (!toLauncher && !leavingDeclic) return
-        if (toLauncher) leftHomeAt = now
-        onForeground(p)
-        if (!toLauncher) inspect(p, force = true)
-    }
+    private fun isRealApp(pkg: String) = pkg != packageName && !isLauncher(pkg) && !isTransparent(pkg)
 
-    /** Moment où l'accueil est passé au premier plan (pour ignorer les fenêtres "en retard"). */
-    private var leftHomeAt = 0L
+    private fun onForegroundChanged(fg: String) {
+        val now = System.currentTimeMillis()
+        flushWeb()
+        webCat = null
+        webHost = null
+        currentPkg?.let { lastLeft[it] = now }
+        currentPkg = fg
+        foreground = fg
+        if (fg != blockedSession && fg != packageName) blockedSession = null
+        if (fg == packageName || isLauncher(fg)) {
+            homeAt = now
+            return
+        }
+        if (isTransparent(fg)) return
+        inspect(fg, force = true)
+
+        // Retour après « Continuer » sur la pause : l'ouverture a déjà été comptée par l'écran de pause.
+        if (Gate.consume(fg)) {
+            sessionPassed = fg
+            check(fg, newOpen = false)
+            return
+        }
+        // Revenir dans une app moins de 30 s après l'avoir quittée, sans être passé par l'accueil
+        // ni par un écran Déclic (partage, lien, permission, autre app un instant), c'est la même visite.
+        val left = lastLeft[fg] ?: 0L
+        if (now - left < 30_000 && homeAt < left) {
+            check(fg, newOpen = false)
+            return
+        }
+        sessionPassed = null
+        if (fg in Store.value.settings.excluded) return
+        check(fg, newOpen = true)
+    }
 
     private fun isTransparent(pkg: String): Boolean {
         if (pkg == "com.android.systemui" || pkg == "android") return true
@@ -235,42 +274,6 @@ class GuardService : AccessibilityService() {
 
     private fun isLauncher(pkg: String) = pkg in launchers
 
-    private fun onForeground(pkg: String) {
-        flushWeb()
-        webCat = null
-        webHost = null
-        val prev = currentPkg
-        val now = System.currentTimeMillis()
-        prev?.let { lastLeft[it] = now }
-        currentPkg = pkg
-        foreground = pkg
-        nextCheck?.let { handler.removeCallbacks(it) }
-        if (isLauncher(pkg)) leftHomeAt = now
-        if (pkg == packageName || isLauncher(pkg)) { lastHop = pkg; return }
-
-        // Retour après "Continuer" sur la pause : c'est là que l'ouverture compte.
-        // Retour après "Continuer" sur la pause : l'ouverture a déjà été comptée par l'écran de pause.
-        if (Gate.consume(pkg)) {
-            sessionPassed = pkg
-            lastHop = pkg
-            check(pkg, newOpen = false)
-            return
-        }
-        // Aller-retour éclair via une fenêtre système (permission, partage, assistant...) : même session.
-        val hop = lastHop
-        lastHop = pkg
-        // Revenir dans une app moins de 30 s après l'avoir quittée sans passer par l'accueil
-        // (autre app ouverte un instant, partage, lien...) reste la même session : pas de pause, pas d'ouverture.
-        val continuation = now - (lastLeft[pkg] ?: 0L) < 30_000 && hop != null && hop != packageName && !isLauncher(hop) && hop != pkg
-        if (continuation) {
-            check(pkg, newOpen = false)
-            return
-        }
-        sessionPassed = null
-        if (pkg in Store.value.settings.excluded) return
-        check(pkg, newOpen = true)
-    }
-
     private fun isEssential(pkg: String): Boolean {
         val s = Store.value
         return pkg in s.settings.essentials || pkg in s.settings.excluded || pkg == packageName || isLauncher(pkg) ||
@@ -278,7 +281,7 @@ class GuardService : AccessibilityService() {
     }
 
     private fun check(pkg: String, newOpen: Boolean) {
-        if (pkg == packageName || isLauncher(pkg)) return
+        if (!isRealApp(pkg)) return
         val s = Store.value
         val repo = Services.usage
         // Mode compatible VPN : si le filtre web est coupé (NordVPN...), seuls les navigateurs
@@ -303,7 +306,6 @@ class GuardService : AccessibilityService() {
         when (verdict) {
             is Verdict.Block -> block(pkg, verdict.reason, verdict.detail)
             is Verdict.Limited -> {
-                scheduleRecheck(pkg, verdict.remainingMs)
                 warnIfClose(pkg, verdict.remainingMs)
                 if (newOpen && !maybePause(pkg, verdict.remainingMs)) Store.addOpen(pkg, 1)
             }
@@ -329,13 +331,6 @@ class GuardService : AccessibilityService() {
         return ok
     }
 
-    private fun scheduleRecheck(pkg: String, remainingMs: Long) {
-        nextCheck?.let { handler.removeCallbacks(it) }
-        val r = Runnable { if (currentPkg == pkg) check(pkg, newOpen = false) }
-        nextCheck = r
-        handler.postDelayed(r, (remainingMs + 1_000).coerceIn(1_000, 20_000))
-    }
-
     private fun warnIfClose(pkg: String, remainingMs: Long) {
         val label = Services.usage.label(pkg)
         val level = when {
@@ -352,15 +347,17 @@ class GuardService : AccessibilityService() {
     private fun block(pkg: String, reason: BlockReason, detail: String, back: Boolean = false) {
         // Pas de retour à l'accueil pour les apps : ça déclencherait le mode réduit (PiP) de YouTube & co.
         // On recouvre l'app directement, sans "action utilisateur", ce qui empêche l'entrée en PiP.
-        // Anti-boucle : une app qui envoie encore des événements derrière l'écran de blocage
-        // ne doit pas le relancer (ni gonfler le compteur) en boucle.
         val now = System.currentTimeMillis()
-        if (pkg == lastBlockPkg && now - lastBlockAt < 4_000) return
-        lastBlockPkg = pkg
-        lastBlockAt = now
+        // Un blocage compté par visite, mais toujours réappliqué (contrôle continu toutes les 2 s).
+        if (blockedSession != pkg) {
+            blockedSession = pkg
+            Store.countBlock()
+            handler.post { NotifService.sweep() }
+            app.declic.ui.widget.StatusWidget.refresh(this)
+        }
+        if (now - lastLaunch < 700) return // évite les relances en rafale pendant l'ouverture de l'écran
+        lastLaunch = now
         if (back) performGlobalAction(GLOBAL_ACTION_BACK)
-        Store.countBlock()
-        handler.post { NotifService.sweep() }
         val i = Intent(this, BlockActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
             .putExtra(BlockActivity.EXTRA_REASON, reason.name)
@@ -369,7 +366,6 @@ class GuardService : AccessibilityService() {
             .putExtra(BlockActivity.EXTRA_LABEL, if (reason == BlockReason.WEB || reason == BlockReason.PROTECTION) "" else Services.usage.label(pkg))
         handler.postDelayed({ runCatching { startActivity(i) } }, if (back) 50 else 0)
         handler.postDelayed({ sweepPip() }, 800)
-        app.declic.ui.widget.StatusWidget.refresh(this)
     }
 
     /** Si une app bloquée tourne quand même en mode réduit (PiP), on tente de fermer la fenêtre. */
@@ -528,6 +524,11 @@ class GuardService : AccessibilityService() {
         val v = Policy.webVerdict(Store.value, cat, Store.webMsToday(cat) + running)
         webHostForMsg = webHost
         if (v is Verdict.Block) {
+            // Même site encore affiché juste après un blocage : on laisse le temps au retour arrière.
+            val now = System.currentTimeMillis()
+            if (webHost == lastWebBlockHost && now - lastWebBlockAt < 3_000) return
+            lastWebBlockHost = webHost
+            lastWebBlockAt = now
             flushWeb()
             webCat = null
             webHost = null

@@ -140,6 +140,8 @@ class BlockActivity : ComponentActivity() {
 
     /** Pass utilisé : on rouvre l'app là où elle en était. */
     private fun reopen() {
+        // L'app rouverte après un pass ne doit pas redéclencher la pause : c'est la même visite.
+        app.declic.service.Gate.grant(pkg)
         val i = packageManager.getLaunchIntentForPackage(pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (i != null) runCatching { startActivity(i) }
         finishAndRemoveTask()
