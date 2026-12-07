@@ -21,7 +21,7 @@
     <string name="health_weak">Weak, consider a replacement</string>
     <string name="health_not_available">Not available on this phone</string>
     <string name="source_asoc">Exact value from the Samsung charge controller</string>
-    <string name="source_asoc_captured">Exact value from the Samsung charge controller\ncaptured on %s</string>
+    <string name="source_asoc_captured">Exact value from the Samsung charge controller\ncaptured on %s\nSamsung updates it in whole 1 %% steps, so it can stay the same for months.</string>
     <string name="recapture">Refresh the exact value</string>
     <string name="source_android">Official Android value, not yet the exact Samsung asoc</string>
     <string name="source_estimate" formatted="false">Measured estimate, charge the phone above 80 % for better accuracy</string>
@@ -103,7 +103,7 @@
     <string name="wear_flat">No measurable decline yet. Each new capture adds a point and sharpens the curve.</string>
     <string name="wear_hint">Solid line: measured points (100 %% at first use, then each capture). Dashed line: accelerating wear model, since a smaller battery needs more charge cycles per day and each cycle wears it a little more as it ages. Refresh the exact value from time to time to add points and sharpen the curve.</string>
     <string name="wear_model_fitted">Acceleration calibrated on your measurements.</string>
-    <string name="wear_model_default">Acceleration set to a typical value until 3 measurements exist.</string>
+    <string name="wear_model_default">Acceleration set to a typical value until your captures span at least 3 points of capacity.</string>
     <string name="never">beyond the chart</string>
     <string name="cycles_chart_title">Charge cycles over time</string>
     <string name="cycles_no_data">Unlock the exact value to start the curve</string>

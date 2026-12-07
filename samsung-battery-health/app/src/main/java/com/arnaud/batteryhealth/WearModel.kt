@@ -15,9 +15,9 @@ import kotlin.math.pow
  *     c(t)^p = 1 - p·β·t        avec p = q + 1
  *
  * p = 1 serait linéaire ; p = 2 le cercle vicieux pur ; p = 3 (défaut) le
- * cercle vicieux plus le vieillissement. Avec au moins 3 mesures, p est
- * choisi par moindres carrés parmi plusieurs valeurs ; β est toujours ajusté
- * sur les mesures. Plus il y a de captures, plus la courbe est fidèle.
+ * cercle vicieux plus le vieillissement. Quand les captures couvrent au
+ * moins 3 points de capacité, p est choisi par moindres carrés parmi
+ * plusieurs valeurs ; β est toujours ajusté sur les mesures.
  */
 object WearModel {
 
@@ -86,7 +86,13 @@ object WearModel {
             (predicted - caps[it]).let { d -> d * d }
         }
 
-        val fitted = points.size >= 3
+        // Samsung arrondit l'asoc à l'entier et ne le met à jour que par
+        // paliers : quelques captures sur un même palier ne disent rien de
+        // la courbure. On n'ajuste l'accélération que si les captures
+        // couvrent au moins 3 points de capacité, sinon on garde p par défaut.
+        val captured = points.drop(1).map { it.second }
+        val spread = (captured.maxOrNull() ?: 0) - (captured.minOrNull() ?: 0)
+        val fitted = points.size >= 3 && spread >= 3
         val p = if (fitted) {
             CANDIDATE_P.minByOrNull { error(it, fitBeta(it)) } ?: DEFAULT_P
         } else {
