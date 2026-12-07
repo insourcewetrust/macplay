@@ -128,6 +128,7 @@ class MainActivity : AppCompatActivity() {
                     batteryModel = null, technology = null, statusCode = null,
                     pluggedCode = null, healthCode = null, currentNowMa = null,
                     remainingMah = null, history = emptyList(), cycleHistory = emptyList(),
+                    learnedMah = null, learnedRefMah = null,
                     raw = android.util.Log.getStackTraceString(t),
                 )
             }
@@ -212,6 +213,7 @@ class MainActivity : AppCompatActivity() {
         bindDetails(info)
         val wear = bindWear(info)
         bindCycles(info, wear)
+        bindPrecision(info, wear)
 
         rawText.text = info.raw
 
@@ -296,6 +298,37 @@ class MainActivity : AppCompatActivity() {
         )
         summary.text = text
         return projection
+    }
+
+    private fun bindPrecision(info: BatteryInfo, wear: WearModel.Projection?) {
+        val estimateView = findViewById<TextView>(R.id.healthEstimate)
+        val learnedRow = findViewById<View>(R.id.learnedRow)
+        val learnedValue = findViewById<TextView>(R.id.learnedValue)
+
+        val learned = info.learnedMah
+        val ref = info.learnedRefMah
+        if (learned != null) {
+            learnedRow.visibility = View.VISIBLE
+            learnedValue.text = if (ref != null && ref > 0) {
+                getString(R.string.learned_format, learned, learned * 100.0 / ref)
+            } else {
+                getString(R.string.learned_short_format, learned)
+            }
+        } else {
+            learnedRow.visibility = View.GONE
+        }
+
+        val asoc = if (info.healthSource == HealthSource.ASOC) info.healthPercent else null
+        val refined = asoc?.let { WearModel.refine(it, info.history, wear) }
+        if (refined == null) {
+            estimateView.visibility = View.GONE
+            return
+        }
+        estimateView.visibility = View.VISIBLE
+        estimateView.text = getString(
+            if (refined.anchoredOnStep) R.string.estimate_anchored else R.string.estimate_model,
+            refined.value,
+        )
     }
 
     private fun bindCycles(info: BatteryInfo, wear: WearModel.Projection?) {

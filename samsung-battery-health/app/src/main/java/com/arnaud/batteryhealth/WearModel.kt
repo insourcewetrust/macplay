@@ -57,6 +57,36 @@ object WearModel {
         }
     }
 
+    /** Estimation au dixième de point, toujours compatible avec la valeur Samsung. */
+    data class Refined(val value: Double, val anchoredOnStep: Boolean)
+
+    /**
+     * Samsung n'affiche qu'un entier v : la vraie valeur est dans [v-0,5 ; v+0,5[.
+     * Si un changement de palier a été capturé (v+1 puis v), il a eu lieu
+     * entre ces deux captures, quand la vraie valeur passait v+0,5 : on part
+     * de là avec la vitesse d'usure actuelle. Sinon on prend la courbe
+     * d'usure. Dans les deux cas le résultat reste dans l'intervalle de v.
+     */
+    fun refine(current: Int, history: List<Pair<Long, Int>>, projection: Projection?): Refined? {
+        if (projection == null || !projection.declining) return null
+        val now = System.currentTimeMillis()
+        val low = current - 0.5
+        val high = current + 0.5
+        val sorted = history.sortedBy { it.first }
+        var start = sorted.size
+        for (i in sorted.indices.reversed()) {
+            if (sorted[i].second == current) start = i else break
+        }
+        val previous = sorted.getOrNull(start - 1)?.takeIf { start < sorted.size && it.second > current }
+        val estimate = if (previous != null) {
+            val crossedAt = (previous.first + sorted[start].first) / 2
+            high - projection.yearlyRateAt(now) / 365.25 * ((now - crossedAt) / DAY_MS)
+        } else {
+            projection.valueAt(now)
+        }
+        return Refined(estimate.coerceIn(low, high - 0.05), previous != null)
+    }
+
     fun build(firstUseMillis: Long?, history: List<Pair<Long, Int>>, nowAsoc: Int?): Projection? {
         val now = System.currentTimeMillis()
         val raw = mutableListOf<Pair<Long, Int>>()

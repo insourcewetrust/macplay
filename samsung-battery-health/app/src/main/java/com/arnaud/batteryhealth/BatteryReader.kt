@@ -37,6 +37,8 @@ data class BatteryInfo(
     val remainingMah: Int?,
     val history: List<Pair<Long, Int>>,
     val cycleHistory: List<Pair<Long, Int>>,
+    val learnedMah: Int?,
+    val learnedRefMah: Int?,
     val raw: String,
 )
 
@@ -144,6 +146,16 @@ object BatteryReader {
             }
             .sortedBy { it.ts }
 
+    /**
+     * Capacité "apprise" par Android (dumpsys batterystats), en mAh : bien plus
+     * fine que l'asoc entier de Samsung, quand le téléphone la renseigne.
+     */
+    private fun parseLearnedMah(text: String?, label: String): Int? {
+        if (text.isNullOrBlank()) return null
+        return Regex("""$label battery capacity:\s*(\d+)\s*mAh""", RegexOption.IGNORE_CASE)
+            .find(text)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 100 }
+    }
+
     private fun readHistory(prefs: android.content.SharedPreferences): List<Pair<Long, Int>> =
         readCaptures(prefs).map { it.ts to it.asoc }
 
@@ -188,12 +200,29 @@ object BatteryReader {
             val firstUse = parseFirstUse(dump)
             val model = parseBatteryModel(dump)
 
+            // Sources potentiellement plus fines que l'asoc entier : la capacité
+            // apprise par Android et le service de santé batterie.
+            val stats = runCmd("dumpsys batterystats | grep -iE 'battery capacity'")
+            val healthHal = runCmd(
+                "dumpsys android.hardware.health.IHealth/default 2>/dev/null | head -c 1500"
+            )
+            val learned = parseLearnedMah(stats, "Last learned")
+                ?: parseLearnedMah(stats, "Max learned")
+            val learnedRef = parseLearnedMah(stats, "Estimated")
+
             val prefs = context.getSharedPreferences(SHELL_PREFS, Context.MODE_PRIVATE)
             val editor = prefs.edit()
             asoc?.let { editor.putInt("asoc", it) }
             cycle?.let { editor.putInt("cycle", it) }
             firstUse?.let { editor.putString("first_use", it) }
             model?.let { editor.putString("model", it) }
+            if (learned != null) editor.putInt("learned_mah", learned) else editor.remove("learned_mah")
+            learnedRef?.let { editor.putInt("learned_ref_mah", it) }
+            editor.putString(
+                "shell_extra",
+                ("-- batterystats --\n" + (stats ?: "empty") +
+                    "\n-- health HAL --\n" + (healthHal ?: "empty")).take(3000),
+            )
             // Historique des captures (un point par jour) pour la courbe d'usure.
             if (asoc != null) {
                 val now = System.currentTimeMillis()
@@ -442,6 +471,7 @@ object BatteryReader {
                 append("-- ls sysfs --\n").append(shellLs ?: "empty")
                 append("\n-- uevent --\n").append(shellUevent ?: "empty")
                 append("\n-- dumpsys --\n").append(shellDump ?: "empty")
+                append("\n").append(prefs.getString("shell_extra", null) ?: "-- batterystats --\nnot captured yet")
             }
         }
 
@@ -467,6 +497,8 @@ object BatteryReader {
             remainingMah = remainingMah,
             history = history,
             cycleHistory = cycleHistory,
+            learnedMah = prefs.getInt("learned_mah", -1).takeIf { it > 0 },
+            learnedRefMah = prefs.getInt("learned_ref_mah", -1).takeIf { it > 0 } ?: designMah,
             raw = raw,
         )
     }

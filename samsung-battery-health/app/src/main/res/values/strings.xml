@@ -111,4 +111,9 @@
     <string name="cycles_measured_avg_first">Measured average since first use: %1$.2f per day.</string>
     <string name="cycles_measured_avg">Measured average since the previous capture: %1$.2f per day.</string>
     <string name="cycles_chart_hint">Solid line: measured cumulative cycles (0 at first use, then each capture). Dashed line: expected cycles if your daily energy use stays the same while capacity shrinks. Compare the measured average with the model to see whether your daily charging really increases.</string>
+    <string name="estimate_model">Estimated true value ≈ %.1f %% (wear model, kept within Samsung\'s step)</string>
+    <string name="estimate_anchored">Estimated true value ≈ %.1f %% (anchored on the last step change you captured)</string>
+    <string name="learned_title">Learned capacity (Android)</string>
+    <string name="learned_format">%1$d mAh (%2$.1f %%)</string>
+    <string name="learned_short_format">%d mAh</string>
 </resources>
