@@ -206,9 +206,14 @@ object BatteryReader {
             val healthHal = runCmd(
                 "dumpsys android.hardware.health.IHealth/default 2>/dev/null | head -c 1500"
             )
-            val learned = parseLearnedMah(stats, "Last learned")
-                ?: parseLearnedMah(stats, "Max learned")
             val learnedRef = parseLearnedMah(stats, "Estimated")
+            // Sur certains Samsung, la valeur "apprise" n'est que la capacité
+            // nominale recopiée : on l'ignore, ce n'est pas une mesure.
+            val learned = (parseLearnedMah(stats, "Last learned")
+                ?: parseLearnedMah(stats, "Max learned"))
+                ?.takeIf { it != learnedRef }
+            // Repérage d'autres services batterie, pour le diagnostic.
+            val services = runCmd("dumpsys -l | grep -iE 'batt|health|power'")
 
             val prefs = context.getSharedPreferences(SHELL_PREFS, Context.MODE_PRIVATE)
             val editor = prefs.edit()
@@ -221,7 +226,8 @@ object BatteryReader {
             editor.putString(
                 "shell_extra",
                 ("-- batterystats --\n" + (stats ?: "empty") +
-                    "\n-- health HAL --\n" + (healthHal ?: "empty")).take(3000),
+                    "\n-- health HAL --\n" + (healthHal ?: "empty") +
+                    "\n-- battery services --\n" + (services ?: "empty")).take(3000),
             )
             // Historique des captures (un point par jour) pour la courbe d'usure.
             if (asoc != null) {
@@ -497,7 +503,9 @@ object BatteryReader {
             remainingMah = remainingMah,
             history = history,
             cycleHistory = cycleHistory,
-            learnedMah = prefs.getInt("learned_mah", -1).takeIf { it > 0 },
+            learnedMah = prefs.getInt("learned_mah", -1).takeIf {
+                it > 0 && it != prefs.getInt("learned_ref_mah", -1) && it != designMah
+            },
             learnedRefMah = prefs.getInt("learned_ref_mah", -1).takeIf { it > 0 } ?: designMah,
             raw = raw,
         )
