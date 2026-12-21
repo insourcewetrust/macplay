@@ -446,6 +446,9 @@ class GuardService : AccessibilityService() {
             val node = root.findAccessibilityNodeInfosByViewId(id)?.firstOrNull() ?: continue
             return Bar(DomainCatalog.hostFromUrlBar(node.text?.toString()), node.isFocused, true)
         }
+        // Navigateur connu dont la barre n'est pas à l'écran (cachée pendant le défilement) :
+        // on ne fouille pas la page, un élément du site pourrait être pris pour une adresse.
+        if (pkg in URL_BARS) return Bar(null, false, false)
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
         var n = 0
@@ -467,6 +470,10 @@ class GuardService : AccessibilityService() {
         return if (b.editing) null else b.host
     }
 
+    /** Dernière adresse lue dans chaque navigateur : où tu es, même quand la barre est cachée. */
+    private var lastBarPkg: String? = null
+    private var lastBarHost: String? = null
+
     private var lastDnsBlock = 0L
     private val dnsBlockedAt = HashMap<String, Long>()
 
@@ -484,29 +491,26 @@ class GuardService : AccessibilityService() {
             if (attempt < 5) handler.postDelayed({ showDnsBlock(host, cat, attempt + 1) }, 1_500)
             return
         }
-        if (bar.host == null && attempt == 0) {
-            handler.postDelayed({ showDnsBlock(host, cat, 1) }, 1_200)
+        // Le site affiché doit être lui-même dans la catégorie bloquée. Barre cachée (défilement) :
+        // on se fie à la dernière adresse lue. Sans aucune preuve, coupure silencieuse, jamais d'écran :
+        // les traceurs et pubs (Facebook, TikTok, YouTube...) intégrés aux pages ne doivent rien déclencher.
+        val shown = bar.host ?: if (lastBarPkg == fg) lastBarHost else null
+        if (shown == null) {
+            if (attempt == 0) handler.postDelayed({ showDnsBlock(host, cat, 1) }, 1_200)
             return
         }
-        // Le site affiché doit lui-même être dans la catégorie bloquée. Une vidéo ou une pub intégrée
-        // dans une page normale est coupée en silence par le filtre, sans écran de blocage.
-        val shown = bar.host
-        if (shown != null) {
-            if (DomainCatalog.categoryOf(shown) != cat) return
-        } else {
-            // Barre d'adresse illisible : écran seulement pour le domaine principal du site
-            // (facebook.com, www./m.facebook.com), pas pour les pubs et widgets (connect., static., analytics.).
-            val main = base.removePrefix("m.")
-            if (DomainCatalog.domains[cat]?.contains(main) != true) return
-        }
+        if (DomainCatalog.categoryOf(shown) != cat) return
         lastDnsBlock = now
         dnsBlockedAt[base] = now
         val v = Policy.webVerdict(Store.value, cat, Store.webMsToday(cat))
         val detail = (if (v is Verdict.Block) v.detail else "Les sites « ${cat.label} » sont coupés pour le moment.")
+        lastBarHost = null // après le retour arrière, on relira l'adresse réelle
         block(fg, BlockReason.WEB, "$base\n\n$detail", back = true)
     }
 
     private fun onHost(pkg: String, host: String) {
+        lastBarPkg = pkg
+        lastBarHost = host
         val cat = DomainCatalog.categoryOf(host)
         lastSeen = "$host" + (cat?.let { " (${it.label})" } ?: "") + " dans ${Services.usage.label(pkg)}"
         if (host != webHost) {
@@ -532,6 +536,7 @@ class GuardService : AccessibilityService() {
             flushWeb()
             webCat = null
             webHost = null
+            lastBarHost = null
             block(pkg, v.reason, "${webHostForMsg ?: ""}\n\n${v.detail}".trim(), back = true)
         }
     }
