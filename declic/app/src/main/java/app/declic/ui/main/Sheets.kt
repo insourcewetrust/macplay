@@ -219,7 +219,7 @@ fun AppLimitSheet(pkg: String, label: String, onDismiss: () -> Unit) {
     }
     val avgOpens = remember(pkg) {
         val days = s.history.filter { !it.partial && it.epochDay >= Day.today() - 7 && it.precise }
-        if (days.isEmpty()) 0 else days.sumOf { it.opens[pkg] ?: 0 } / days.size
+        if (days.isEmpty()) 0 else days.sumOf { app.declic.logic.Stats.opens(s, it, pkg) } / days.size
     }
     var blocked by remember { mutableStateOf(existing?.finalDaily == 0) }
     var hasTime by remember { mutableStateOf(existing?.finalDaily != null || existing == null) }
@@ -279,7 +279,7 @@ fun AppLimitSheet(pkg: String, label: String, onDismiss: () -> Unit) {
                 if (hasTime) {
                     SwitchRow("Enveloppe hebdomadaire", "6 jours de limite pour 7 : un jour léger imposé", weekly) { weekly = it }
                     Hairline()
-                    SwitchRow("Enveloppe mensuelle", "25 jours de limite pour le mois", monthly) { monthly = it }
+                    SwitchRow("Enveloppe mensuelle", "Environ un jour léger par semaine, sur tout le mois", monthly) { monthly = it }
                     Hairline()
                 }
                 SwitchRow("Pause avant d'ouvrir", "Quelques secondes de respiration", pause) { pause = it }
@@ -385,7 +385,7 @@ fun WebLimitSheet(limit: WebLimit, onDismiss: () -> Unit) {
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            "Chrome, Firefox, Samsung Internet, Brave, Edge, Opera, DuckDuckGo et les autres. Avec le filtre web, aussi dans toutes les apps.",
+            "Chrome, Firefox, Samsung Internet, Brave, Edge, Opera, DuckDuckGo et les autres. Avec le filtre web, aussi dans les apps que tu n'as ni limitées, ni exclues.",
             style = MaterialTheme.typography.bodyMedium, color = C.inkSoft
         )
         Spacer(Modifier.height(20.dp))

@@ -1,7 +1,10 @@
 package app.declic.data
 
 import android.content.Context
+import app.declic.logic.Policy
+import app.declic.logic.ProgramEngine
 import app.declic.model.AppState
+import app.declic.model.DayRecord
 import app.declic.model.Today
 import app.declic.model.WebCategory
 import kotlinx.coroutines.CoroutineScope
@@ -51,9 +54,33 @@ object Store {
         scheduleSave()
     }
 
+    /** Force le passage au jour courant (et l'archivage de la veille) sans rien changer d'autre. */
+    fun roll() {
+        if (value.today.epochDay != Day.today()) update { it }
+    }
+
     private fun rollToday(s: AppState): AppState {
         val d = Day.today()
-        return if (s.today.epochDay == d) s else s.copy(today = Today(epochDay = d))
+        return if (s.today.epochDay == d) s else archive(s, d)
+    }
+
+    /** Minuit : les compteurs de la veille partent dans l'historique avant d'être remis à zéro. */
+    internal fun archive(s: AppState, newDay: Long): AppState {
+        val t = s.today
+        val fresh = s.copy(today = Today(epochDay = newDay))
+        val empty = t.opens.isEmpty() && t.webMs.isEmpty() && t.pausesBy.isEmpty() && t.renouncedBy.isEmpty()
+        if (t.epochDay < 0 || t.epochDay >= newDay || empty) return fresh
+        val old = s.history.firstOrNull { it.epochDay == t.epochDay } ?: DayRecord(
+            t.epochDay, totalMinutes = 0, partial = true,
+            budget = s.program?.let { ProgramEngine.budget(it) }, limits = Policy.dailyLimits(s)
+        )
+        val rec = old.copy(
+            guardOpens = t.opens.ifEmpty { old.guardOpens },
+            pauses = t.pausesBy.ifEmpty { old.pauses },
+            renounced = t.renouncedBy.ifEmpty { old.renounced },
+            web = if (t.webMs.isEmpty()) old.web else t.webMs.mapValues { (it.value / 60_000L).toInt() }
+        )
+        return fresh.copy(history = (s.history.filter { it.epochDay != t.epochDay } + rec).sortedBy { it.epochDay })
     }
 
     private fun scheduleSave() {
@@ -128,5 +155,12 @@ object Store {
     fun countPause(pkg: String) = update { s ->
         val t = s.today
         s.copy(today = t.copy(pausesBy = t.pausesBy + (pkg to (t.pausesBy[pkg] ?: 0) + 1)), totalPauses = s.totalPauses + 1)
+    }
+
+    /** La pause n'a pas vraiment été vue (l'app est repassée devant aussitôt) : elle ne compte pas. */
+    fun uncountPause(pkg: String) = update { s ->
+        val t = s.today
+        val n = t.pausesBy[pkg] ?: 0
+        if (n == 0) s else s.copy(today = t.copy(pausesBy = t.pausesBy + (pkg to n - 1)), totalPauses = (s.totalPauses - 1).coerceAtLeast(0))
     }
 }

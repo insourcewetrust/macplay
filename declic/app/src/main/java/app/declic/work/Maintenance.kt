@@ -81,6 +81,7 @@ object Maintenance {
     fun run(ctx: Context, notify: Boolean) {
         Services.init(ctx)
         if (!Store.value.settings.onboardingDone) return
+        val before = Store.value.program
         History.snapshot()
         val today = Day.today()
         val msgs = mutableListOf<String>()
@@ -102,6 +103,11 @@ object Maintenance {
         }
 
         val s = Store.value
+        val after = s.program
+        if (before?.calibrated == true && after != null && after.baselineMinutes != before.baselineMinutes) {
+            msgs += "Ton point de départ tient maintenant compte des apps que tu as exclues : ${fmtMin(after.baselineMinutes)} par jour. " +
+                "Ton budget actuel est de ${fmtMin(ProgramEngine.budget(after))}."
+        }
         if (s.settings.vpnWanted && !DnsVpnService.running && VpnService.prepare(ctx) == null) {
             DnsVpnService.start(ctx)
         } else if (s.settings.vpnWanted && !DnsVpnService.running) {

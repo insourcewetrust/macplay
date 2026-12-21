@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -114,6 +115,9 @@ class BlockActivity : ComponentActivity() {
     private var detail by mutableStateOf("")
     private var label by mutableStateOf("")
     private var pkg by mutableStateOf("")
+    /** Change à chaque nouveau blocage : l'écran repart de zéro (compte à rebours, fenêtre du pass fermée). */
+    private var seq by mutableIntStateOf(0)
+    private var stopped = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -123,12 +127,21 @@ class BlockActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = goHome()
         })
-        setContent { DeclicTheme { BlockScreen(reason, detail, label, pkg, onHome = { goHome() }, onPassUsed = { reopen() }) } }
+        setContent { DeclicTheme { key(seq) { BlockScreen(reason, detail, label, pkg, onHome = { goHome() }, onPassUsed = { reopen() }) } } }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        val before = reason to pkg
         read(intent)
+        if (stopped || before != reason to pkg) seq++
+        stopped = false
+    }
+
+    override fun onStop() {
+        super.onStop()
+        stopped = true
     }
 
     private fun read(i: Intent?) {

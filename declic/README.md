@@ -7,6 +7,7 @@ on analyse ton usage réel, on fixe un objectif final, et l'app t'accompagne sem
 pour y arriver, avec des limites qui tiennent vraiment.
 
 100 % local : aucun compte, aucun serveur, aucune donnée ne quitte le téléphone.
+Le filtre web confie les requêtes DNS à Android, sans passer par un service tiers.
 
 ---
 
@@ -31,7 +32,7 @@ pour y arriver, avec des limites qui tiennent vraiment.
 | Score de nuisance par app : temps x risque de la catégorie x pondération selon tes objectifs x ce que tu as déclaré + poids des ouvertures | ✅ v0.1 |
 | Limite quotidienne recommandée, proportionnelle à ton objectif global et plus sévère sur les catégories à risque | ✅ v0.1 |
 | Nombre d'ouvertures max recommandé (plus strict si tu ouvres « par réflexe ») | ✅ v0.1 |
-| Enveloppes hebdomadaire (6 jours de limite pour 7) et mensuelle (25 jours pour le mois) | ✅ v0.1 |
+| Enveloppes hebdomadaire (un jour léger sur 7) et mensuelle (environ un jour léger par semaine), calculées sur les limites réellement en vigueur chaque jour | ✅ v0.1 |
 | Blocage direct pour le contenu adulte et, selon ton profil, les paris | ✅ v0.1 |
 | Plages sans écran proposées selon tes réponses (coucher, réveil, repas, focus travail) | ✅ v0.1 |
 | Explication en clair de chaque recommandation | ✅ v0.1 |
@@ -56,7 +57,7 @@ pour y arriver, avec des limites qui tiennent vraiment.
 |---|---|
 | Groupes de sites : jeux vidéo, réseaux sociaux, vidéo, adulte, paris, shopping, actus, rencontres | ✅ v0.1 |
 | Lecture de l'adresse dans Chrome, Firefox, Samsung Internet, Brave, Edge, Opera, DuckDuckGo, Vivaldi, Kiwi, Ecosia... : temps mesuré et limite par catégorie | ✅ v0.1 |
-| Filtre DNS local (VPN local, rien ne sort du téléphone) : bloque les domaines dans **tous** les navigateurs et toutes les apps | ✅ v0.1 |
+| Filtre DNS local (VPN local, résolution confiée à Android) : bloque les domaines dans **tous** les navigateurs et dans les apps que Déclic ne gère pas déjà (ni limitées, ni exclues, ni essentielles) | ✅ v0.1 |
 | Les catégories dont la limite du jour est atteinte sont coupées automatiquement au niveau DNS | ✅ v0.1 |
 | Pendant une plage sans écran ou un focus : toutes les catégories coupées | ✅ v0.1 |
 | Listes de domaines étendues et mises à jour, sites personnalisés | 🔜 v0.2 |
@@ -85,7 +86,7 @@ pour y arriver, avec des limites qui tiennent vraiment.
 **Possible sur Android (et fait) :**
 - Lire l'historique d'utilisation, après autorisation « Accès aux données d'utilisation ».
 - Savoir quelle app est ouverte et la bloquer instantanément grâce au service d'accessibilité.
-- Lire l'adresse des sites dans les navigateurs (accessibilité) et bloquer des domaines partout (VPN DNS local).
+- Lire l'adresse des sites dans les navigateurs (accessibilité) et bloquer des domaines dans tous les navigateurs (VPN DNS local).
 - Rendre la triche pénible : délai de réflexion, Mode Béton, fermeture automatique des pages de désactivation, administrateur de l'appareil.
 
 **Impossible ou limité (Android ne le permet pas à une app normale) :**

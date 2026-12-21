@@ -128,25 +128,15 @@ data class AppLimit(
     val finalDaily: Int? = null,
     val startOpens: Int? = null,
     val finalOpens: Int? = null,
-    /** Limite hebdo = limite quotidienne x ce nombre de jours (ex : 6 = un jour "léger" imposé). */
+    /** Semaine : somme des limites du jour, moins (7 - ce nombre) jours "légers". 6 = un jour léger. */
     val weeklyDays: Double? = null,
-    /** Limite mensuelle = limite quotidienne x ce nombre de jours. */
+    /** Mois : même principe, ramené à 30 jours. Jamais plus strict que l'enveloppe de la semaine. */
     val monthlyDays: Double? = null,
     val intentionPause: Boolean = false,
     val reason: String = ""
 ) {
     fun currentDaily(f: Double): Int? = interpMinutes(startDaily, finalDaily, f)
     fun currentOpens(f: Double): Int? = interpCount(startOpens, finalOpens, f)
-    fun currentWeekly(f: Double): Int? {
-        val d = currentDaily(f) ?: return null
-        val w = weeklyDays ?: return null
-        return (d * w).roundToInt()
-    }
-    fun currentMonthly(f: Double): Int? {
-        val d = currentDaily(f) ?: return null
-        val m = monthlyDays ?: return null
-        return (d * m).roundToInt()
-    }
 }
 
 @Serializable
@@ -195,7 +185,9 @@ data class Program(
     val stepStartEpochDay: Long,
     val calibrated: Boolean = true,
     val logs: List<StepLog> = emptyList(),
-    val finished: Boolean = false
+    val finished: Boolean = false,
+    /** Jours observés qui ont servi au calcul du point de départ (vide : les 14 jours avant l'engagement). */
+    val baselineDays: List<Long> = emptyList()
 )
 
 @Serializable
@@ -227,6 +219,8 @@ data class DayRecord(
     /** Minutes web par catégorie (nom de WebCategory). */
     val web: Map<String, Int> = emptyMap(),
     val budget: Int? = null,
+    /** Limite du jour en vigueur ce jour-là, par app. null : enregistrement d'avant cette mesure. */
+    val limits: Map<String, Int>? = null,
     /** Ouvertures comptées par le gardien (renoncements exclus) : plus justes que celles d'Android. */
     val guardOpens: Map<String, Int> = emptyMap(),
     val pauses: Map<String, Int> = emptyMap(),

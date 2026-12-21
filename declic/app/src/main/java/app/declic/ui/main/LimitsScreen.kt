@@ -89,7 +89,7 @@ fun LimitsScreen(usage: DayUsage) {
                     if (i > 0) Hairline()
                     ListRow(
                         title = c.title,
-                        subtitle = "S'appliquera dans ${fmtDuration(c.applyAt - now)}",
+                        subtitle = "S'appliquera dans ${fmtDuration(Policy.effectiveAt(s, c) - now)}" + if (strictOn && c.applyAt < s.settings.strictUntil) ", à la fin du Mode Béton" else "",
                         trailing = { TextAction("Annuler") { Policy.cancelPending(c.id) } }
                     )
                 }
@@ -124,7 +124,7 @@ fun LimitsScreen(usage: DayUsage) {
 
         Group(
             "Sites web",
-            footer = if (s.settings.vpnWanted) "Filtre web actif : blocage dans tous les navigateurs et toutes les apps."
+            footer = if (s.settings.vpnWanted) "Filtre web actif : blocage dans tous les navigateurs, et dans les apps que tu n'as ni limitées, ni exclues."
             else "Active le filtre web dans Moi pour couper ces sites partout, même hors navigateur."
         ) {
             WebCategory.entries.forEachIndexed { i, c ->

@@ -119,7 +119,7 @@ fun DayDetailPage(usage: DayUsage, onBack: () -> Unit) {
 
     val apps = remember(usage) {
         usage.appMs.filter { it.key !in excluded && it.key !in repo.ignored && it.value >= 60_000L }
-            .map { (p, ms) -> AppMin(p, repo.label(p), repo.category(p), (ms / 60_000L).toInt(), Store.opensToday(p).takeIf { it > 0 } ?: (usage.opens[p] ?: 0)) }
+            .map { (p, ms) -> AppMin(p, repo.label(p), repo.category(p), (ms / 60_000L).toInt(), app.declic.logic.Stats.opensToday(s, usage.opens, p, today)) }
             .sortedByDescending { it.min }
     }
     val total = (usage.totalMs / 60_000L).toInt()

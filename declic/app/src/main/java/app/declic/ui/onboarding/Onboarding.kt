@@ -464,14 +464,14 @@ private fun SleepPage(st: OnbState) {
     }
 }
 
-/** Ligne de réglage d'heure par pas de 15 minutes. */
+/** Ligne de réglage d'heure, par pas de [step] minutes. */
 @Composable
-fun TimeRow(label: String, minute: Int, onChange: (Int) -> Unit) {
+fun TimeRow(label: String, minute: Int, step: Int = 15, onChange: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        StepBtn(Icons.Rounded.Remove) { onChange((minute - 15 + 1440) % 1440) }
+        StepBtn(Icons.Rounded.Remove) { onChange((minute - step + 1440) % 1440) }
         Text(fmtClock(minute), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.width(78.dp), textAlign = TextAlign.Center)
-        StepBtn(Icons.Rounded.Add) { onChange((minute + 15) % 1440) }
+        StepBtn(Icons.Rounded.Add) { onChange((minute + step) % 1440) }
     }
 }
 

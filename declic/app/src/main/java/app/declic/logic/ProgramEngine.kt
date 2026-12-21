@@ -48,6 +48,17 @@ object ProgramEngine {
         return min(1.0, (p.stepIndex + 1).toDouble() / p.totalSteps)
     }
 
+    /** Palier en vigueur un jour donné, retrouvé dans le journal du programme. */
+    fun stepAt(p: Program, day: Long): Int = when {
+        day >= p.stepStartEpochDay -> p.stepIndex
+        else -> p.logs.firstOrNull { day >= it.startEpochDay && day < it.endEpochDay }?.stepIndex ?: 0
+    }
+
+    fun factorAt(p: Program?, day: Long): Double {
+        if (p == null) return 1.0
+        return min(1.0, (stepAt(p, day) + 1).toDouble() / p.totalSteps)
+    }
+
     fun budgetForStep(p: Program, step: Int): Int {
         val f = min(1.0, (step + 1).toDouble() / p.totalSteps)
         if (p.targetMinutes >= p.baselineMinutes) return p.targetMinutes
@@ -104,19 +115,45 @@ object ProgramEngine {
         return (adherence * 50 + reduction * 30 + st * 20).roundToInt().coerceIn(0, 100)
     }
 
+    /**
+     * Point de départ recalculé quand la liste des apps non comptées change. Sans ça, exclure WhatsApp
+     * après coup ferait passer ses minutes pour du temps regagné, et le budget resterait trop large.
+     * Toujours calculé à partir des mêmes jours : le refaire dix fois donne le même résultat.
+     */
+    fun rebase(s: AppState): AppState {
+        val p = s.program ?: return s
+        if (!p.calibrated) return s
+        val full = s.history.filter { !it.partial && (it.totalMinutes > 0 || it.apps.isNotEmpty()) }.sortedBy { it.epochDay }
+        val before = full.filter { it.epochDay in (p.startEpochDay - 14) until p.startEpochDay }
+        val days = when {
+            p.baselineDays.isNotEmpty() -> full.filter { it.epochDay in p.baselineDays }
+            before.size >= 3 -> before
+            else -> full.take(3)
+        }
+        if (days.size < 3) return s
+        val base = max((days.sumOf { it.totalMinutes } / days.size.toDouble()).roundToInt(), 15)
+        val target = min(s.profile.targetMinutes, base)
+        if (base == p.baselineMinutes && target == p.targetMinutes) return s
+        val np = p.copy(baselineMinutes = base, targetMinutes = target)
+        return s.copy(program = np, history = s.history.map { r ->
+            if (r.budget == null || r.epochDay < p.startEpochDay) r
+            else r.copy(budget = budgetForStep(np, stepAt(np, r.epochDay)))
+        })
+    }
+
     /** Recalibre le point de départ après la période d'observation (3 jours complets). */
     fun calibrate(s: AppState, today: Long): Pair<AppState, String?> {
         val p = s.program ?: return s to null
         if (p.calibrated) return s to null
         val days = s.history.filter { !it.partial && it.epochDay < today && it.totalMinutes > 0 }.takeLast(7)
         if (days.size < 3) return s to null
-        val avg = days.sumOf { it.totalMinutes } / days.size
+        val avg = max((days.sumOf { it.totalMinutes } / days.size.toDouble()).roundToInt(), 15)
         val newTarget = min(s.profile.targetMinutes, avg)
         val steps = Recommender.stepsFor(avg, newTarget, s.profile)
-        val np = p.copy(baselineMinutes = avg, targetMinutes = newTarget, totalSteps = steps, calibrated = true)
+        val np = p.copy(baselineMinutes = avg, targetMinutes = newTarget, totalSteps = steps, calibrated = true, baselineDays = days.map { it.epochDay })
         val limits = s.limits.map { l ->
             val m = days.sumOf { it.apps[l.pkg] ?: 0 } / days.size
-            val o = days.sumOf { it.opens[l.pkg] ?: 0 } / days.size
+            val o = days.sumOf { Stats.opens(s, it, l.pkg) } / days.size
             if (l.finalDaily == 0 || m == 0) l else l.copy(
                 baselineMinutes = m,
                 baselineOpens = o,

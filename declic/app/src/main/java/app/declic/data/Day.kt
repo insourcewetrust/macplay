@@ -20,7 +20,7 @@ object Day {
     fun weekStart(epochDay: Long): Long = LocalDate.ofEpochDay(epochDay).with(DayOfWeek.MONDAY).toEpochDay()
     fun monthStart(epochDay: Long): Long = LocalDate.ofEpochDay(epochDay).withDayOfMonth(1).toEpochDay()
     fun dayOfWeek(epochDay: Long): Int = LocalDate.ofEpochDay(epochDay).dayOfWeek.value
-    fun minuteOfDay(): Int = LocalTime.now().let { it.hour * 60 + it.minute }
+    fun minuteOf(ms: Long): Int = Instant.ofEpochMilli(ms).atZone(zone).let { it.hour * 60 + it.minute }
     fun hour(): Int = LocalTime.now().hour
 
     fun dow(epochDay: Long): String = LocalDate.ofEpochDay(epochDay).format(dowFmt).replace(".", "").take(3)

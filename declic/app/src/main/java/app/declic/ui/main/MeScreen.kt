@@ -82,11 +82,11 @@ fun MeScreen() {
         ProtectionPanel()
 
         Group("Rendez-vous du coach") {
-            TimeRow("Bilan du matin", s.settings.morningHour * 60) { m ->
+            TimeRow("Bilan du matin", s.settings.morningHour * 60, step = 60) { m ->
                 Store.update { it.copy(settings = it.settings.copy(morningHour = (m / 60).coerceIn(5, 11))) }
             }
             Hairline()
-            TimeRow("Bilan du soir", s.settings.eveningHour * 60) { m ->
+            TimeRow("Bilan du soir", s.settings.eveningHour * 60, step = 60) { m ->
                 Store.update { it.copy(settings = it.settings.copy(eveningHour = (m / 60).coerceIn(17, 23))) }
             }
         }

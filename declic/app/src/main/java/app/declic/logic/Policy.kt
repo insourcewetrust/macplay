@@ -47,16 +47,8 @@ sealed class EditResult {
  */
 object Policy {
 
-    /** Apps VPN connues : en lancer une coupe le filtre DNS de Déclic. */
-    val VPN_APPS = setOf(
-        "com.nordvpn.android", "com.expressvpn.vpn", "ch.protonvpn.android", "com.surfshark.vpnclient.android",
-        "de.mobileconcepts.cyberghost", "free.vpn.unblock.proxy.turbovpn", "com.cloudflare.onedotonedotone",
-        "hotspotshield.android.vpn", "com.privateinternetaccess.android", "net.mullvad.mullvadvpn",
-        "com.tunnelbear.android", "org.torproject.android", "org.torproject.torbrowser", "com.windscribe.vpn",
-        "com.psiphon3", "com.psiphon3.subscription", "com.ixolit.ipvanish", "com.avast.android.secureline",
-        "com.atlasvpn.free.android.proxy.secure", "com.vpn.free.hotspot.secure.vpnify", "com.zaz.vpn",
-        "com.fast.free.unblock.secure.vpn", "com.kaspersky.secure.connection", "com.norton.vpn"
-    )
+    /** Catégorie d'une app (remplaçable dans les tests, qui n'ont pas de téléphone sous la main). */
+    internal var categoryOf: (String) -> AppCategory = { app.declic.data.Services.usage.category(it) }
 
     fun isStrict(s: AppState, now: Long = System.currentTimeMillis()) = now < s.settings.strictUntil
 
@@ -87,7 +79,7 @@ object Policy {
      * jusqu'à 8h45) sont fusionnées : on annonce directement la vraie heure de fin.
      */
     fun activeSchedule(s: AppState, now: Long = System.currentTimeMillis()): Schedule? {
-        val minute = Day.minuteOfDay()
+        val minute = Day.minuteOf(now)
         val today = Day.of(now)
         val first = s.schedules.firstOrNull { covers(it, minute, Day.dayOfWeek(today), Day.dayOfWeek(today - 1)) } ?: return null
         var merged = first
@@ -107,33 +99,71 @@ object Policy {
     fun isDistracting(s: AppState, pkg: String, cat: AppCategory): Boolean =
         s.limits.any { it.pkg == pkg } || cat.risk >= 0.6
 
-    private fun usedInRange(s: AppState, pkg: String, fromDay: Long, today: Long): Long =
-        s.history.filter { it.epochDay in fromDay until today }.sumOf { (it.apps[pkg] ?: 0).toLong() } * 60_000L
-
-    /** Les enveloppes ne comptent jamais l'usage d'avant l'engagement. */
-    private fun countFrom(s: AppState, periodStart: Long): Long {
-        val c = if (s.settings.committedAt > 0) Day.of(s.settings.committedAt) else periodStart
-        return maxOf(periodStart, c)
+    /** Limites de temps du jour en vigueur, par app : notées chaque jour dans l'historique. */
+    fun dailyLimits(s: AppState): Map<String, Int> {
+        val f = ProgramEngine.factor(s.program)
+        return s.limits.mapNotNull { l -> l.currentDaily(f)?.let { l.pkg to it } }.toMap()
     }
 
+    /** [prorated] : la limite n'existait pas encore au début de la période. */
     data class Envelope(val usedMs: Long, val limitMs: Long, val prorated: Boolean)
 
-    /** Enveloppe de la semaine, au prorata des jours restants si l'engagement date de cette semaine. */
-    fun weekEnvelope(s: AppState, l: AppLimit, f: Double, today: Long, appMsToday: Long): Envelope? {
-        val w = l.currentWeekly(f) ?: return null
-        val ws = Day.weekStart(today)
-        val from = countFrom(s, ws)
-        val active = (ws + 7 - from).coerceIn(1, 7)
-        return Envelope(usedInRange(s, l.pkg, from, today) + appMsToday, w * 60_000L * active / 7, active < 7)
+    /**
+     * Une enveloppe est la somme des limites du jour réellement en vigueur, chaque jour de la période,
+     * moins quelques jours légers. Quand un palier baisse les limites en cours de route, les jours déjà
+     * passés gardent donc la leur : respecter sa limite chaque jour ne peut pas mener à un blocage surprise.
+     */
+    private fun envelope(
+        s: AppState, l: AppLimit, start: Long, length: Int, today: Long, appMsToday: Long,
+        lightDays: (counted: Set<Long>) -> Double
+    ): Envelope? {
+        val current = l.currentDaily(ProgramEngine.factor(s.program)) ?: return null
+        val budget = s.program?.let { ProgramEngine.budget(it) }
+        val end = start + length
+        val byDay = s.history.filter { it.epochDay in (start - 1) until end }.associateBy { it.epochDay }
+        val commitDay = if (s.settings.committedAt > 0) Day.of(s.settings.committedAt) else null
+        val limits = LinkedHashMap<Long, Int>()
+        var used = 0L
+        for (d in maxOf(start, commitDay ?: start) until end) {
+            val r = byDay[d]
+            val known = r?.limits
+            val lim = when {
+                d > today -> current
+                d == today -> if (known != null && r.budget == budget) maxOf(current, known[l.pkg] ?: 0) else current
+                known != null -> known[l.pkg]
+                else -> l.currentDaily(ProgramEngine.factorAt(s.program, d))
+            } ?: continue
+            limits[d] = lim
+            if (d > today) continue
+            val ms = if (d == today) appMsToday else (r?.apps?.get(l.pkg) ?: 0) * 60_000L
+            // Le jour où la limite est posée, ce qui a été consommé avant ne pèse pas sur l'enveloppe.
+            val firstDay = d == commitDay || byDay[d - 1]?.limits?.containsKey(l.pkg) == false
+            used += if (firstDay) min(ms, lim * 60_000L) else ms
+        }
+        if (limits.isEmpty()) return null
+        val light = lightDays(limits.keys).coerceAtLeast(0.0)
+        val total = (limits.values.sum() - light * limits.values.min()) * 60_000.0
+        return Envelope(used, total.toLong(), limits.size < length)
     }
 
-    fun monthEnvelope(s: AppState, l: AppLimit, f: Double, today: Long, appMsToday: Long): Envelope? {
-        val m = l.currentMonthly(f) ?: return null
-        val ms = Day.monthStart(today)
-        val len = java.time.LocalDate.ofEpochDay(today).lengthOfMonth().toLong()
-        val from = countFrom(s, ms)
-        val active = (ms + len - from).coerceIn(1, len)
-        return Envelope(usedInRange(s, l.pkg, from, today) + appMsToday, m * 60_000L * active / len, active < len)
+    /** Semaine : un jour léger (ou plus) à trouver sur 7. Pas de jour léger imposé sur une semaine entamée. */
+    fun weekEnvelope(s: AppState, l: AppLimit, today: Long, appMsToday: Long): Envelope? {
+        val days = l.weeklyDays ?: return null
+        return envelope(s, l, Day.weekStart(today), 7, today, appMsToday) { if (it.size == 7) 7 - days else 0.0 }
+    }
+
+    /** Mois : jamais plus strict que les semaines, il rattrape surtout les dépassements qui s'accumulent. */
+    fun monthEnvelope(s: AppState, l: AppLimit, today: Long, appMsToday: Long): Envelope? {
+        val days = l.monthlyDays ?: return null
+        val length = java.time.LocalDate.ofEpochDay(today).lengthOfMonth()
+        return envelope(s, l, Day.monthStart(today), length, today, appMsToday) { counted ->
+            val light = kotlin.math.floor(counted.size * (1 - days / 30.0) + 1e-9)
+            val weekly = l.weeklyDays
+            if (weekly == null) light else {
+                val fullWeeks = counted.count { d -> Day.dayOfWeek(d) == 1 && (d..d + 6).all { it in counted } }
+                min(light, fullWeeks * (7 - weekly))
+            }
+        }
     }
 
     /** Une jauge affichable : ce qui est consommé, la limite, et quand ça se recharge. */
@@ -149,8 +179,8 @@ object Policy {
         l.currentDaily(f)?.takeIf { it > 0 }?.let { out += Gauge("Aujourd'hui", appMsToday, it * 60_000L, false, "demain") }
         l.currentOpens(f)?.let { out += Gauge("Ouvertures", opensToday.toLong(), it.toLong(), true, "demain") }
         if (l.currentDaily(f) != 0) {
-            weekEnvelope(s, l, f, today, appMsToday)?.let { out += Gauge("Semaine", it.usedMs, it.limitMs, false, "lundi") }
-            monthEnvelope(s, l, f, today, appMsToday)?.let { out += Gauge("Mois", it.usedMs, it.limitMs, false, "le 1er") }
+            weekEnvelope(s, l, today, appMsToday)?.let { out += Gauge("Semaine", it.usedMs, it.limitMs, false, "lundi") }
+            monthEnvelope(s, l, today, appMsToday)?.let { out += Gauge("Mois", it.usedMs, it.limitMs, false, "le 1er") }
         }
         return out
     }
@@ -208,16 +238,16 @@ object Policy {
             limit.currentOpens(f)?.let { max ->
                 if (opensToday > max) return Verdict.Block(BlockReason.OPENS, "Tu as ouvert ${limit.label} $max fois aujourd'hui, c'était ton maximum.")
             }
-            weekEnvelope(s, limit, f, today, appMsToday)?.let { e ->
+            weekEnvelope(s, limit, today, appMsToday)?.let { e ->
                 val left = e.limitMs - e.usedMs
                 if (left <= 0) return Verdict.Block(
                     BlockReason.WEEKLY,
                     "Tu as utilisé ${fmtMs(e.usedMs)} de ${limit.label} cette semaine, ton enveloppe était de ${fmtMs(e.limitMs)}" +
-                        (if (e.prorated) " (calculée sur les jours depuis ton engagement)" else "") + ". Elle se recharge lundi."
+                        (if (e.prorated) " (calculée sur les jours depuis que cette limite existe)" else "") + ". Elle se recharge lundi."
                 )
                 remaining = min(remaining, left)
             }
-            monthEnvelope(s, limit, f, today, appMsToday)?.let { e ->
+            monthEnvelope(s, limit, today, appMsToday)?.let { e ->
                 val left = e.limitMs - e.usedMs
                 if (left <= 0) return Verdict.Block(
                     BlockReason.MONTHLY,
@@ -250,7 +280,18 @@ object Policy {
         return Verdict.Limited(left)
     }
 
-    /** Catégories à couper au niveau DNS (tous navigateurs et toutes apps). */
+    /**
+     * Apps laissées hors du filtre web, parce que Déclic les gère déjà directement : limitées, exclues,
+     * essentielles, ou sous pass d'urgence. Sinon l'app serait autorisée mais son contenu coupé.
+     * Les navigateurs restent toujours filtrés : le filtre existe d'abord pour eux.
+     */
+    fun appsOutsideFilter(s: AppState, isBrowser: (String) -> Boolean, now: Long = System.currentTimeMillis()): Set<String> {
+        val managed = s.limits.map { it.pkg } + s.settings.excluded + s.settings.essentials +
+            listOfNotNull(s.passPkg.takeIf { now < s.passUntil })
+        return managed.filterNot(isBrowser).toSet()
+    }
+
+    /** Catégories à couper au niveau DNS (navigateurs, et apps que Déclic ne gère pas directement). */
     fun blockedWebCategories(s: AppState, now: Long = System.currentTimeMillis()): Set<WebCategory> {
         if (now < s.focusUntil || activeSchedule(s, now) != null) {
             return WebCategory.entries.filter { it != WebCategory.ACTUS }.toSet()
@@ -354,8 +395,7 @@ object Policy {
 
     fun submitAddEssential(pkg: String, label: String): EditResult {
         val s = Store.value
-        val cat = app.declic.data.Services.usage.category(pkg)
-        if ((cat.risk < 0.6 && s.limits.none { it.pkg == pkg }) || (cat == AppCategory.MESSAGERIE && !isStrict(s))) {
+        if (canFreeNow(s, pkg)) {
             Store.update {
                 it.copy(
                     limits = it.limits.filter { l -> l.pkg != pkg },
@@ -370,16 +410,25 @@ object Policy {
         }
     }
 
+    /**
+     * Peut-on libérer cette app tout de suite ? Jamais en Mode Béton. Sinon oui pour une messagerie ou une app
+     * peu addictive non limitée. Un navigateur passe par le délai : il donne accès à tout le reste.
+     */
+    private fun canFreeNow(s: AppState, pkg: String): Boolean {
+        if (isStrict(s)) return false
+        val cat = categoryOf(pkg)
+        if (cat == AppCategory.MESSAGERIE) return true
+        return cat != AppCategory.NAVIGATEUR && s.limits.none { it.pkg == pkg } &&
+            (app.declic.data.Utilities.isUtility(pkg, cat) || cat.risk < 0.6)
+    }
+
     fun submitVpnOff(): EditResult = loosen("Couper le filtre web") { it.copy(vpnOff = true) }
 
     /** Exclure une app du temps d'écran : immédiat pour une app utilitaire, délai de réflexion sinon. */
     fun submitExclude(pkg: String, label: String): EditResult {
         val s = Store.value
-        val cat = app.declic.data.Services.usage.category(pkg)
         val limited = s.limits.any { it.pkg == pkg }
-        val safe = ((app.declic.data.Utilities.isUtility(pkg, cat) || cat.risk < 0.6) && !limited) ||
-            (cat == AppCategory.MESSAGERIE && !isStrict(s))
-        if (safe) {
+        if (canFreeNow(s, pkg)) {
             if (limited) Store.update { st -> st.copy(limits = st.limits.filter { it.pkg != pkg }) }
             app.declic.data.Exclusions.set(s.settings.excluded + pkg)
             return EditResult.Applied
@@ -441,7 +490,7 @@ object Policy {
 
     /** Messageries : communiquer n'est pas le problème, on peut les libérer sans délai (hors Mode Béton). */
     private fun isMessaging(pkg: String?): Boolean =
-        pkg != null && runCatching { app.declic.data.Services.usage.category(pkg) == AppCategory.MESSAGERIE }.getOrDefault(false)
+        pkg != null && runCatching { categoryOf(pkg) == AppCategory.MESSAGERIE }.getOrDefault(false)
 
     private fun isMessagingChange(c: PendingChange): Boolean {
         val pkgs = listOfNotNull(c.addExcluded, c.addEssential, c.removePkg)
@@ -450,7 +499,24 @@ object Policy {
         return onlyThat && pkgs.isNotEmpty() && pkgs.all { isMessaging(it) }
     }
 
+    /** Arrêt du programme : les limites restent où elles en sont, au lieu de sauter d'un coup à l'objectif final. */
+    private fun freeze(s: AppState): AppState {
+        val f = ProgramEngine.factor(s.program)
+        return s.copy(
+            program = null,
+            limits = s.limits.map {
+                it.copy(startDaily = null, finalDaily = it.currentDaily(f), startOpens = null, finalOpens = it.currentOpens(f))
+            },
+            web = s.web.map { it.copy(startDaily = null, finalDaily = it.current(f)) }
+        )
+    }
+
+    /** Quand un assouplissement prendra vraiment effet : après son délai, et jamais avant la fin du Mode Béton. */
+    fun effectiveAt(s: AppState, c: PendingChange): Long = maxOf(c.applyAt, s.settings.strictUntil)
+
     fun applyDue(s: AppState, now: Long): AppState {
+        // Mode Béton : rien ne s'assouplit, même ce qui avait été demandé avant de l'activer.
+        if (isStrict(s, now)) return s
         val (due, rest) = s.pending.partition { it.applyAt <= now || isMessagingChange(it) }
         if (due.isEmpty()) return s
         var st = s.copy(pending = rest)
@@ -470,7 +536,7 @@ object Policy {
                     st.copy(settings = st.settings.copy(excluded = (st.settings.excluded + p).distinct()))
                 )
             }
-            if (c.stopProgram) st = st.copy(program = null)
+            if (c.stopProgram) st = freeze(st)
         }
         return st
     }

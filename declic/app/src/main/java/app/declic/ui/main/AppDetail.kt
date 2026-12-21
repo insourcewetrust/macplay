@@ -126,8 +126,7 @@ fun AppDetailPage(pkg: String, usage: DayUsage, onBack: () -> Unit) {
     var edit by remember { mutableStateOf(false) }
     val hourly = hourlyOf(sessions, dayStart)
     val minutes = ((usage.appMs[pkg] ?: sessions.sumOf { it.ms }) / 60_000L).toInt()
-    val guardOpens = Store.opensToday(pkg)
-    val opens = if (guardOpens > 0) guardOpens else sessions.size
+    val opens = Stats.opensToday(s, mapOf(pkg to sessions.size), pkg, today)
 
     Page(label, overline = cat.label, onBack = onBack) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -185,7 +184,7 @@ fun AppDetailPage(pkg: String, usage: DayUsage, onBack: () -> Unit) {
         val days = ((today - 13)..today).toList()
         val byDay = s.history.associateBy { it.epochDay }
         val mins = days.map { d -> if (d == today) minutes else byDay[d]?.apps?.get(pkg) ?: 0 }
-        val opensSeries = days.map { d -> if (d == today) opens else byDay[d]?.let { Stats.opens(it, pkg) } ?: 0 }
+        val opensSeries = days.map { d -> if (d == today) opens else byDay[d]?.let { Stats.opens(s, it, pkg) } ?: 0 }
         if (mins.any { it > 0 }) {
             Overline("14 derniers jours", Modifier.padding(start = 4.dp, bottom = 10.dp))
             Card {

@@ -13,10 +13,12 @@ import app.declic.data.DomainCatalog
 import app.declic.data.Services
 import app.declic.data.Store
 import app.declic.data.fmtMs
+import app.declic.logic.AddressBar
 import app.declic.logic.BlockReason
 import app.declic.logic.Policy
 import app.declic.logic.ProgramEngine
 import app.declic.logic.Verdict
+import app.declic.logic.VisitTracker
 import app.declic.model.WebCategory
 import app.declic.ui.block.BlockActivity
 import app.declic.ui.block.IntentionActivity
@@ -123,10 +125,7 @@ class GuardService : AccessibilityService() {
     // écran allumé : revenir par le multitâche ne permet plus de passer entre les mailles.
 
     private var screenOn = true
-    /** Dernière fois qu'on est passé par l'accueil ou un écran Déclic (marque la fin d'une visite). */
-    private var homeAt = 0L
-    /** Quand chaque app a été quittée pour la dernière fois. */
-    private val lastLeft = HashMap<String, Long>()
+    private val visits = VisitTracker()
     /** App dont le blocage a déjà été compté pour la visite en cours. */
     private var blockedSession: String? = null
     private var lastLaunch = 0L
@@ -138,7 +137,7 @@ class GuardService : AccessibilityService() {
                 // Temps web et limites web : toutes les 10 s suffisent.
                 if (++webTick % 5 == 0) {
                     flushWeb()
-                    currentPkg?.let { if (isBrowserPkg(it)) checkWeb(it) }
+                    currentPkg?.let { if (isBrowserPkg(it)) { inspect(it, force = true); checkWeb(it) } }
                 }
                 app.declic.ui.widget.StatusWidget.refresh(this@GuardService, force = false)
             }
@@ -222,12 +221,12 @@ class GuardService : AccessibilityService() {
         flushWeb()
         webCat = null
         webHost = null
-        currentPkg?.let { lastLeft[it] = now }
+        currentPkg?.let { visits.left(it, now) }
         currentPkg = fg
         foreground = fg
         if (fg != blockedSession && fg != packageName) blockedSession = null
         if (fg == packageName || isLauncher(fg)) {
-            homeAt = now
+            visits.home(now)
             return
         }
         if (isTransparent(fg)) return
@@ -241,8 +240,7 @@ class GuardService : AccessibilityService() {
         }
         // Revenir dans une app moins de 30 s après l'avoir quittée, sans être passé par l'accueil
         // ni par un écran Déclic (partage, lien, permission, autre app un instant), c'est la même visite.
-        val left = lastLeft[fg] ?: 0L
-        if (now - left < 30_000 && homeAt < left) {
+        if (visits.isSameVisit(fg, now)) {
             check(fg, newOpen = false)
             return
         }
@@ -419,7 +417,12 @@ class GuardService : AccessibilityService() {
         if (isBrowserPkg(pkg)) {
             if (!force && now - lastUrlScan < 700) return
             lastUrlScan = now
-            readHost(pkg)?.let { onHost(pkg, it) }
+            val bar = readBar(pkg)
+            when (AddressBar.move(bar)) {
+                AddressBar.Move.SITE -> bar.host?.let { onHost(pkg, it) }
+                AddressBar.Move.LEFT -> leaveSite()
+                AddressBar.Move.KEEP -> Unit
+            }
         } else if (pkg in PROTECTED_PKGS && Policy.isStrict(Store.value)) {
             if (!force && now - lastProtectScan < 500) return
             lastProtectScan = now
@@ -437,18 +440,15 @@ class GuardService : AccessibilityService() {
      * Lit le domaine affiché dans la barre d'adresse. 1) identifiants connus, 2) recherche générique
      * d'un champ "url/omnibox/location" (navigateurs inconnus, identifiants renommés par une mise à jour).
      */
-    /** État de la barre d'adresse : domaine lu, et si l'utilisateur est en train de la modifier. */
-    private data class Bar(val host: String?, val editing: Boolean, val found: Boolean)
-
-    private fun readBar(pkg: String): Bar {
-        val root = rootInActiveWindow ?: return Bar(null, false, false)
+    private fun readBar(pkg: String): AddressBar.Bar {
+        val root = rootInActiveWindow ?: return AddressBar.Bar(null, false, false)
         for (id in URL_BARS[pkg].orEmpty()) {
             val node = root.findAccessibilityNodeInfosByViewId(id)?.firstOrNull() ?: continue
-            return Bar(DomainCatalog.hostFromUrlBar(node.text?.toString()), node.isFocused, true)
+            return AddressBar.Bar(DomainCatalog.hostFromUrlBar(node.text?.toString()), node.isFocused, true)
         }
         // Navigateur connu dont la barre n'est pas à l'écran (cachée pendant le défilement) :
         // on ne fouille pas la page, un élément du site pourrait être pris pour une adresse.
-        if (pkg in URL_BARS) return Bar(null, false, false)
+        if (pkg in URL_BARS) return AddressBar.Bar(null, false, false)
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
         var n = 0
@@ -457,17 +457,19 @@ class GuardService : AccessibilityService() {
             val id = node.viewIdResourceName?.lowercase() ?: ""
             if (id.isNotEmpty() && URL_HINTS.any { id.contains(it) }) {
                 val h = DomainCatalog.hostFromUrlBar(node.text?.toString())
-                if (h != null || node.isFocused) return Bar(h, node.isFocused, true)
+                if (h != null || node.isFocused) return AddressBar.Bar(h, node.isFocused, true)
             }
             for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it) }
         }
-        return Bar(null, false, false)
+        return AddressBar.Bar(null, false, false)
     }
 
-    /** Domaine du site réellement ouvert. null pendant la frappe : ce que tu tapes n'est pas encore une visite. */
-    private fun readHost(pkg: String): String? {
-        val b = readBar(pkg)
-        return if (b.editing) null else b.host
+    /** Nouvel onglet, page de recherche : le site précédent n'est plus ouvert, son temps s'arrête là. */
+    private fun leaveSite() {
+        flushWeb()
+        webHost = null
+        webCat = null
+        lastBarHost = null
     }
 
     /** Dernière adresse lue dans chaque navigateur : où tu es, même quand la barre est cachée. */
@@ -484,22 +486,14 @@ class GuardService : AccessibilityService() {
         val now = System.currentTimeMillis()
         val base = host.removePrefix("www.")
         if (now - lastDnsBlock < 6_000 || now - (dnsBlockedAt[base] ?: 0L) < 20_000) return
-        val bar = readBar(fg)
-        // Pendant la frappe, le navigateur précharge déjà les adresses : ce n'est pas une visite.
-        // On attend que tu valides (la barre n'est plus en édition) avant de décider.
-        if (bar.editing) {
-            if (attempt < 5) handler.postDelayed({ showDnsBlock(host, cat, attempt + 1) }, 1_500)
-            return
+        when (AddressBar.onCut(readBar(fg), lastBarHost.takeIf { lastBarPkg == fg }, cat, attempt)) {
+            AddressBar.Cut.IGNORE -> return
+            AddressBar.Cut.RETRY -> {
+                handler.postDelayed({ showDnsBlock(host, cat, attempt + 1) }, 1_400)
+                return
+            }
+            AddressBar.Cut.SHOW -> Unit
         }
-        // Le site affiché doit être lui-même dans la catégorie bloquée. Barre cachée (défilement) :
-        // on se fie à la dernière adresse lue. Sans aucune preuve, coupure silencieuse, jamais d'écran :
-        // les traceurs et pubs (Facebook, TikTok, YouTube...) intégrés aux pages ne doivent rien déclencher.
-        val shown = bar.host ?: if (lastBarPkg == fg) lastBarHost else null
-        if (shown == null) {
-            if (attempt == 0) handler.postDelayed({ showDnsBlock(host, cat, 1) }, 1_200)
-            return
-        }
-        if (DomainCatalog.categoryOf(shown) != cat) return
         lastDnsBlock = now
         dnsBlockedAt[base] = now
         val v = Policy.webVerdict(Store.value, cat, Store.webMsToday(cat))

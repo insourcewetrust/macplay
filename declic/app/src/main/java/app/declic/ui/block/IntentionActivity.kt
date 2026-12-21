@@ -2,6 +2,8 @@ package app.declic.ui.block
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -21,7 +23,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,32 +55,84 @@ class IntentionActivity : ComponentActivity() {
         const val EXTRA_OPEN_MAX = "open_max"
     }
 
+    /** Une demande d'ouverture. [seq] change à chaque nouvelle demande : le compte à rebours repart de zéro. */
+    private data class Ask(val seq: Int, val pkg: String, val label: String, val remaining: Long, val openN: Int, val openMax: Int)
+
+    private var ask by mutableStateOf<Ask?>(null)
+    private var decided = false
+    private var shownAt = 0L
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Services.init(this)
         enableEdgeToEdge()
-        val pkg = intent.getStringExtra(EXTRA_PKG) ?: run { finish(); return }
-        val label = intent.getStringExtra(EXTRA_LABEL) ?: ""
-        val remaining = intent.getLongExtra(EXTRA_REMAINING, 0L)
-        val openN = intent.getIntExtra(EXTRA_OPEN_N, -1)
-        val openMax = intent.getIntExtra(EXTRA_OPEN_MAX, -1)
+        if (!read(intent)) { decided = true; finish(); return }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = renounce(pkg)
+            override fun handleOnBackPressed() = renounce()
         })
         setContent {
             DeclicTheme {
-                IntentionScreen(pkg, label, remaining, openN, openMax, onRenounce = { renounce(pkg) }, onContinue = {
-                    // L'ouverture compte ici, au moment où tu choisis de continuer.
-                    Store.addOpen(pkg, 1)
-                    Gate.grant(pkg)
-                    finishAndRemoveTask()
-                })
+                ask?.let { a ->
+                    key(a.seq) {
+                        IntentionScreen(a.pkg, a.label, a.remaining, a.openN, a.openMax, onRenounce = { renounce() }, onContinue = { proceed() })
+                    }
+                }
             }
         }
     }
 
-    private fun renounce(pkg: String) {
-        Store.countRenounce(pkg)
+    /** Une pause était déjà affichée : elle doit maintenant parler de la nouvelle app, pas de l'ancienne. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val previous = ask
+        if (previous != null && !decided) {
+            if (previous.pkg == intent.getStringExtra(EXTRA_PKG)) Store.uncountPause(previous.pkg) else Store.countRenounce(previous.pkg)
+        }
+        if (read(intent)) setIntent(intent)
+    }
+
+    /**
+     * Tu es parti sans choisir (accueil, multitâche, autre app) : c'est un renoncement, et la pause se ferme.
+     * Sinon elle resterait en attente et pourrait réapparaître plus tard à la place d'une autre app.
+     */
+    override fun onStop() {
+        super.onStop()
+        val a = ask ?: return
+        if (decided || isFinishing || isChangingConfigurations) return
+        // Écran simplement éteint : on te retrouve sur la pause en le rallumant.
+        if (getSystemService(PowerManager::class.java)?.isInteractive == false) return
+        decided = true
+        // Recouverte aussitôt affichée (l'app finissait de se lancer) : tu n'as pas eu le temps de choisir.
+        if (SystemClock.elapsedRealtime() - shownAt < 1_500) Store.uncountPause(a.pkg) else Store.countRenounce(a.pkg)
+        finishAndRemoveTask()
+    }
+
+    private fun read(i: Intent): Boolean {
+        val pkg = i.getStringExtra(EXTRA_PKG) ?: return false
+        ask = Ask(
+            (ask?.seq ?: 0) + 1, pkg, i.getStringExtra(EXTRA_LABEL) ?: "", i.getLongExtra(EXTRA_REMAINING, 0L),
+            i.getIntExtra(EXTRA_OPEN_N, -1), i.getIntExtra(EXTRA_OPEN_MAX, -1)
+        )
+        decided = false
+        shownAt = SystemClock.elapsedRealtime()
+        return true
+    }
+
+    private fun proceed() {
+        val a = ask ?: return
+        if (decided) return
+        decided = true
+        // L'ouverture compte ici, au moment où tu choisis de continuer.
+        Store.addOpen(a.pkg, 1)
+        Gate.grant(a.pkg)
+        finishAndRemoveTask()
+    }
+
+    private fun renounce() {
+        val a = ask ?: return
+        if (decided) return
+        decided = true
+        Store.countRenounce(a.pkg)
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { startActivity(home) }
         finishAndRemoveTask()

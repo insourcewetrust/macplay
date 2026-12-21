@@ -157,7 +157,7 @@ fun ProtectionPanel(showAdmin: Boolean = true) {
             Hairline(68.dp)
             PermRow(
                 Icons.Rounded.Public, "Filtre web",
-                if (compat) "En pause : un autre VPN est actif" else "Coupe les sites bloqués dans toutes les apps",
+                if (compat) "En pause : un autre VPN est actif" else "Coupe les sites bloqués dans tous les navigateurs",
                 st.vpn
             ) {
                 if (st.vpn) showResult(ctx, Policy.submitVpnOff())
