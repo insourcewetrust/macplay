@@ -5,7 +5,6 @@ import app.declic.data.fmtClock
 import app.declic.data.fmtMin
 import app.declic.model.AppCategory
 import app.declic.model.DayRecord
-import app.declic.model.Profile
 import app.declic.model.WebCategory
 import kotlin.math.roundToInt
 
@@ -113,15 +112,11 @@ object Analyzer {
     }
 
     /** Phrases d'analyse "effet miroir", affichées au moment de la révélation. */
-    fun insights(r: Report, p: Profile): List<String> {
+    fun insights(r: Report): List<String> {
         if (!r.hasData) return listOf(
             "Pas encore assez d'historique sur ce téléphone. Déclic va observer tes 3 prochains jours pour affiner ton plan, en attendant on part de ton estimation."
         )
         val out = mutableListOf<String>()
-        out += "Tu passes en moyenne ${fmtMin(r.avgMinutes)} par jour sur ton téléphone, soit environ ${r.yearlyDays} jours pleins par an."
-        val diff = r.avgMinutes - p.estimatedMinutes
-        if (diff > 20) out += "C'est ${fmtMin(diff)} de plus que ce que tu pensais. C'est normal, presque tout le monde sous-estime."
-        else if (diff < -20) out += "C'est un peu moins que ton estimation : tu pars avec un bon ressenti de ton usage."
         r.apps.firstOrNull()?.let { top ->
             out += "${top.label} est ton app n°1 : ${fmtMin(top.avgMinutes)} par jour" +
                 (if (top.avgOpens > 0) ", ouverte ${top.avgOpens} fois." else ".")

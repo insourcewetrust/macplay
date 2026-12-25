@@ -1,20 +1,21 @@
 package app.declic.ui.components
 
-import android.Manifest
-import android.app.Activity
-import android.app.admin.DevicePolicyManager
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.net.VpnService
-import android.os.Build
-import android.provider.Settings
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Column
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Accessibility
 import androidx.compose.material.icons.rounded.AdminPanelSettings
@@ -23,189 +24,124 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.declic.data.Day
-import app.declic.data.Services
-import app.declic.data.Store
 import app.declic.logic.EditResult
-import app.declic.logic.Policy
-import app.declic.service.AdminReceiver
-import app.declic.service.DnsVpnService
-import app.declic.service.GuardService
-import app.declic.service.VpnWatch
 import app.declic.ui.theme.C
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 
-data class PermStatus(
-    val usage: Boolean,
-    val accessibility: Boolean,
-    val notifications: Boolean,
-    val vpn: Boolean,
-    val admin: Boolean,
-    val notifListener: Boolean
-)
-
-fun permStatus(ctx: Context): PermStatus = PermStatus(
-    usage = Services.usage.hasPermission(),
-    accessibility = GuardService.isEnabled(ctx),
-    notifications = Build.VERSION.SDK_INT < 33 ||
-        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
-    vpn = Store.value.settings.vpnWanted && VpnService.prepare(ctx) == null,
-    admin = AdminReceiver.isActive(ctx),
-    notifListener = app.declic.service.NotifService.isEnabled(ctx)
-)
-
-fun openUsageSettings(ctx: Context) {
-    runCatching { ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-}
-
-fun openAccessibilitySettings(ctx: Context) {
-    runCatching { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-}
-
-fun openAppDetails(ctx: Context) {
-    runCatching {
-        ctx.startActivity(
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-    }
-}
-
-/** Message important à afficher en entier (fenêtre de dialogue, pas une notification tronquée). */
+/**
+ * Retour après chaque action. Un simple mot quand c'est fait ([toast]),
+ * une fenêtre à lire quand il se passe autre chose que ce qui était attendu ([message]).
+ */
 object Feedback {
-    val message = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
+    val message = MutableStateFlow<Pair<String, String>?>(null)
+    val toast = MutableStateFlow<Pair<Long, String>?>(null)
+    fun say(text: String) { toast.value = System.nanoTime() to text }
 }
 
-fun showResult(ctx: Context, r: EditResult) {
+fun showResult(r: EditResult, done: String = "C'est enregistré") {
     when (r) {
-        EditResult.Applied -> Toast.makeText(ctx, "C'est enregistré", Toast.LENGTH_SHORT).show()
-        is EditResult.Scheduled -> Feedback.message.value = "C'est programmé" to
-            "Ce changement assouplit tes règles, il s'appliquera donc après ton délai de réflexion : le ${Day.dateTime(r.applyAt)}.\n\nD'ici là, tu peux l'annuler dans Règles, section « En attente ». En cas de besoin immédiat, le pass d'urgence est sur l'écran de blocage."
+        EditResult.Applied -> Feedback.say(done)
+        is EditResult.Scheduled -> Feedback.message.value = "Ce sera fait ${Day.dateTime(r.applyAt)}" to
+            "Assouplir une règle prend toujours un peu de temps, pour que ce ne soit pas un coup de tête. Tu peux annuler d'ici là dans l'onglet Règles."
         is EditResult.Refused -> Feedback.message.value = "Pas possible pour l'instant" to r.why
     }
 }
 
 @Composable
 fun FeedbackHost() {
-    val m by Feedback.message.collectAsStateWithLifecycle()
-    val msg = m ?: return
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = { Feedback.message.value = null },
-        containerColor = C.surface,
-        titleContentColor = C.ink,
-        textContentColor = C.inkSoft,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
-        title = { androidx.compose.material3.Text(msg.first, style = androidx.compose.material3.MaterialTheme.typography.headlineSmall) },
-        text = { androidx.compose.material3.Text(msg.second, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium) },
-        confirmButton = {
-            androidx.compose.material3.TextButton(onClick = { Feedback.message.value = null }) {
-                androidx.compose.material3.Text("Compris", style = androidx.compose.material3.MaterialTheme.typography.labelLarge, color = C.accent)
+    val m by Feedback.message.collectAsState()
+    m?.let { (title, text) ->
+        AlertDialog(
+            onDismissRequest = { Feedback.message.value = null },
+            containerColor = C.surface, titleContentColor = C.ink, textContentColor = C.inkSoft, shape = RoundedCornerShape(28.dp),
+            title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
+            text = { Text(text, style = MaterialTheme.typography.bodyLarge) },
+            confirmButton = {
+                TextButton(onClick = { Feedback.message.value = null }) { Text("Compris", style = MaterialTheme.typography.labelLarge, color = C.accent) }
             }
-        }
-    )
-}
-
-@Composable
-fun ProtectionPanel(showAdmin: Boolean = true) {
-    val ctx = LocalContext.current
-    val resume = rememberResumeTick()
-    var refresh by remember { mutableIntStateOf(0) }
-    val state by Store.state.collectAsStateWithLifecycle()
-    val st = remember(resume, refresh, state.settings.vpnWanted) { permStatus(ctx) }
-
-    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
-    val vpnLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        if (r.resultCode == Activity.RESULT_OK) {
-            Store.update { it.copy(settings = it.settings.copy(vpnWanted = true)) }
-            DnsVpnService.start(ctx)
-        }
-        refresh++
+        )
     }
-    val adminLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh++ }
-    val otherVpn = remember(resume, refresh) { VpnWatch.otherVpnActive(ctx) }
-    val compat = state.settings.vpnWanted && !st.vpn && otherVpn
-
-    Column {
-        Group(footer = if (!st.accessibility || !st.notifListener) "Option grisée ? Infos de l'appli Déclic, menu en haut à droite, « Autoriser les paramètres restreints »." else null) {
-            PermRow(Icons.Rounded.Accessibility, "Gardien Déclic", "Applique tes limites et bloque apps et sites", st.accessibility, required = true) {
-                openAccessibilitySettings(ctx)
-            }
-            Hairline(68.dp)
-            PermRow(Icons.Rounded.BarChart, "Accès à l'utilisation", "Mesure ton temps d'écran", st.usage, required = true) {
-                openUsageSettings(ctx)
-            }
-            Hairline(68.dp)
-            PermRow(Icons.Rounded.Notifications, "Notifications", "Bilans et alertes de fin de temps", st.notifications) {
-                if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-            Hairline(68.dp)
-            PermRow(Icons.Rounded.NotificationsOff, "Notifications des apps bloquées", "Mises en sommeil jusqu'à ce que l'app soit de nouveau accessible", st.notifListener) {
-                runCatching {
-                    ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-            }
-            Hairline(68.dp)
-            PermRow(
-                Icons.Rounded.Public, "Filtre web",
-                if (compat) "En pause : un autre VPN est actif" else "Coupe les sites bloqués dans tous les navigateurs",
-                st.vpn
+    val t by Feedback.toast.collectAsState()
+    var last by remember { mutableStateOf("") }
+    LaunchedEffect(t) {
+        val now = t ?: return@LaunchedEffect
+        last = now.second
+        delay(2200)
+        if (Feedback.toast.value == now) Feedback.toast.value = null
+    }
+    Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 96.dp), contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(t != null, enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 }) {
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(C.ink).padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (st.vpn) showResult(ctx, Policy.submitVpnOff())
-                else {
-                    val i = VpnService.prepare(ctx)
-                    if (i == null) {
-                        Store.update { it.copy(settings = it.settings.copy(vpnWanted = true)) }
-                        DnsVpnService.start(ctx)
-                        refresh++
-                    } else vpnLauncher.launch(i)
-                }
+                Icon(Icons.Rounded.CheckCircle, null, tint = C.bg, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(t?.second ?: last, style = MaterialTheme.typography.titleSmall, color = C.bg)
             }
-            if (showAdmin) {
-                Hairline(68.dp)
-                PermRow(Icons.Rounded.AdminPanelSettings, "Anti-désinstallation", "Empêche de supprimer Déclic sur un coup de tête", st.admin) {
-                    if (!st.admin) {
-                        adminLauncher.launch(
-                            Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
-                                .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, AdminReceiver.component(ctx))
-                                .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Empêche de supprimer Déclic sur un coup de tête pendant ton programme.")
-                        )
-                    }
-                }
-            }
-        }
-        if (!st.accessibility) {
-            TextAction("Ouvrir les infos de l'appli", modifier = Modifier.padding(bottom = 16.dp)) { openAppDetails(ctx) }
-        }
-        if (compat) {
-            Notice(
-                "NordVPN ou un autre VPN est actif. Les sites restent bloqués dans les navigateurs que Déclic surveille, les autres navigateurs sont fermés. Le filtre revient tout seul quand tu coupes ton VPN.",
-                title = "Mode compatible VPN", tone = C.accent, bg = C.accentSoft
-            )
         }
     }
 }
 
+/** Les autorisations, en deux blocs : ce qui est indispensable, puis ce qui renforce. */
 @Composable
-private fun PermRow(icon: ImageVector, title: String, desc: String, ok: Boolean, required: Boolean = false, onClick: () -> Unit) {
+fun ProtectionPanel(optional: Boolean = true) {
+    val a = rememberPermActions()
+    val st = a.status
+    Group(if (optional) "Indispensable" else null) {
+        PermRow(Icons.Rounded.BarChart, "Mesurer ton temps", "Lit combien de temps tu passes sur chaque app", st.usage, a.openUsage)
+        Gap()
+        PermRow(Icons.Rounded.Accessibility, "Bloquer les apps et les sites", "Dans Accessibilité, active «\u00A0Déclic\u00A0»", st.accessibility, a.openAccessibility)
+    }
+    if (!st.accessibility) {
+        Notice(
+            "Ouvre les infos de l'appli, touche le menu en haut à droite, puis «\u00A0Autoriser les paramètres restreints\u00A0».",
+            title = "Le réglage est grisé ?", action = "Ouvrir les infos de l'appli", onClick = a.openAppInfo
+        )
+        Spacer(Modifier.height(20.dp))
+    }
+    if (!optional) return
+    Group("Pour aller plus loin") {
+        PermRow(
+            Icons.Rounded.Public, "Filtre web",
+            if (st.vpnCompat) "En pause tant que ton autre VPN est actif. Tes navigateurs restent surveillés." else "Bloque les sites dans tous les navigateurs",
+            st.vpn, a.toggleWebFilter
+        )
+        Gap()
+        PermRow(Icons.Rounded.NotificationsOff, "Silence des apps fermées", "Cache leurs notifications jusqu'à la réouverture", st.notifListener, a.openNotifListener)
+        Gap()
+        PermRow(Icons.Rounded.Notifications, "Rappels", "Bilans et fin de temps proche", st.notifications, a.askNotifications)
+        Gap()
+        PermRow(Icons.Rounded.AdminPanelSettings, "Anti-désinstallation", "Évite de supprimer Déclic sur un coup de tête", st.admin, a.askAdmin)
+    }
+}
+
+@Composable
+private fun PermRow(icon: ImageVector, title: String, desc: String, ok: Boolean, onClick: () -> Unit) {
     ListRow(
-        title = title,
-        subtitle = desc,
-        icon = icon,
-        iconTint = if (ok) C.accent else if (required) C.over else C.inkSoft,
-        iconBg = if (ok) C.accentSoft else if (required) C.overSoft else C.surfaceAlt,
+        title = title, subtitle = desc, icon = icon,
         trailing = {
-            if (ok) Icon(Icons.Rounded.CheckCircle, null, tint = C.accent)
-            else TextAction(if (required) "Activer" else "Ajouter", color = if (required) C.over else C.accent, onClick = onClick)
+            if (ok) Icon(Icons.Rounded.CheckCircle, "Activé", tint = C.accent)
+            else Text("Activer", style = MaterialTheme.typography.titleSmall, color = C.accent)
         },
         onClick = onClick
     )

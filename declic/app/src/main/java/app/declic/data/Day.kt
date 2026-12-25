@@ -33,11 +33,14 @@ object Day {
 }
 
 fun fmtMin(m: Int): String {
-    if (m < 60) return "$m min"
+    if (m < 60) return "$m\u00A0min"
     val h = m / 60
     val r = m % 60
-    return if (r == 0) "$h h" else "$h h ${r.toString().padStart(2, '0')}"
+    return if (r == 0) "$h\u00A0h" else "$h\u00A0h\u00A0${r.toString().padStart(2, '0')}"
 }
+
+/** "de TikTok", "d'Instagram". */
+fun deLabel(label: String): String = if (label.firstOrNull()?.lowercaseChar() in "aeiouyàâéèêëîïôùûœ".toList() && !label.startsWith("You")) "d'$label" else "de $label"
 
 fun fmtMs(ms: Long): String = fmtMin((ms / 60_000L).toInt().coerceAtLeast(0))
 
@@ -52,8 +55,8 @@ fun fmtDuration(ms: Long): String {
     val h = (totalMin % 1440) / 60
     val m = totalMin % 60
     return when {
-        d > 0 -> "$d j ${h} h"
-        h > 0 -> "$h h ${m.toString().padStart(2, '0')}"
-        else -> "$m min"
+        d > 0 -> "$d\u00A0j\u00A0$h\u00A0h"
+        h > 0 -> "$h\u00A0h\u00A0${m.toString().padStart(2, '0')}"
+        else -> "$m\u00A0min"
     }
 }

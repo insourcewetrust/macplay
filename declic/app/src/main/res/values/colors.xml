@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#FFF5F2EB</color>
-    <color name="ic_bg">#FF1C1B18</color>
+    <color name="bg">#FFF5F5F7</color>
+    <color name="ic_bg">#FF111114</color>
+    <color name="w_bg">#FFFFFFFF</color>
+    <color name="w_ink">#FF111114</color>
+    <color name="w_soft">#FF5F5F67</color>
+    <color name="w_ok">#FF0A7A50</color>
+    <color name="w_warn">#FF8F5600</color>
+    <color name="w_over">#FFC4321F</color>
 </resources>

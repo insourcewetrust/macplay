@@ -3,6 +3,7 @@ package app.declic.logic
 import app.declic.data.Day
 import app.declic.data.Store
 import app.declic.data.fmtClock
+import app.declic.data.deLabel
 import app.declic.data.fmtMin
 import app.declic.data.fmtMs
 import app.declic.model.AppCategory
@@ -232,7 +233,7 @@ object Policy {
             if (daily != null) {
                 if (daily == 0) return Verdict.Block(BlockReason.BLOCKED_APP, "${limit.label} est bloquée pendant tout ton programme.")
                 val left = daily * 60_000L - appMsToday
-                if (left <= 0) return Verdict.Block(BlockReason.DAILY, "Tu as utilisé tes ${fmtMin(daily)} de ${limit.label} aujourd'hui. Rendez-vous demain !")
+                if (left <= 0) return Verdict.Block(BlockReason.DAILY, "Tu as utilisé tes ${fmtMin(daily)} ${deLabel(limit.label)} aujourd'hui. Rendez-vous demain !")
                 remaining = min(remaining, left)
             }
             limit.currentOpens(f)?.let { max ->
@@ -242,7 +243,7 @@ object Policy {
                 val left = e.limitMs - e.usedMs
                 if (left <= 0) return Verdict.Block(
                     BlockReason.WEEKLY,
-                    "Tu as utilisé ${fmtMs(e.usedMs)} de ${limit.label} cette semaine, ton enveloppe était de ${fmtMs(e.limitMs)}" +
+                    "Tu as utilisé ${fmtMs(e.usedMs)} ${deLabel(limit.label)} cette semaine, ton enveloppe était de ${fmtMs(e.limitMs)}" +
                         (if (e.prorated) " (calculée sur les jours depuis que cette limite existe)" else "") + ". Elle se recharge lundi."
                 )
                 remaining = min(remaining, left)
@@ -251,7 +252,7 @@ object Policy {
                 val left = e.limitMs - e.usedMs
                 if (left <= 0) return Verdict.Block(
                     BlockReason.MONTHLY,
-                    "Tu as utilisé ${fmtMs(e.usedMs)} de ${limit.label} ce mois-ci, ton enveloppe était de ${fmtMs(e.limitMs)}. Elle se recharge le 1er."
+                    "Tu as utilisé ${fmtMs(e.usedMs)} ${deLabel(limit.label)} ce mois-ci, ton enveloppe était de ${fmtMs(e.limitMs)}. Elle se recharge le 1er."
                 )
                 remaining = min(remaining, left)
             }
@@ -270,13 +271,13 @@ object Policy {
     fun webVerdict(s: AppState, cat: WebCategory, msToday: Long, now: Long = System.currentTimeMillis()): Verdict {
         if (now < s.focusUntil) return Verdict.Block(BlockReason.FOCUS, "${cat.label} : en pause pendant ta session focus.")
         activeSchedule(s, now)?.let { sc ->
-            return Verdict.Block(BlockReason.SCHEDULE, "${cat.label} : en pause pendant « ${sc.name} » jusqu'à ${fmtClock(sc.end)}.")
+            return Verdict.Block(BlockReason.SCHEDULE, "${cat.label} : en pause pendant «\u00A0${sc.name}\u00A0» jusqu'à ${fmtClock(sc.end)}.")
         }
         val l = s.web.firstOrNull { it.category == cat && it.enabled } ?: return Verdict.Allow
         val lim = l.current(ProgramEngine.factor(s.program))
-        if (lim == 0) return Verdict.Block(BlockReason.WEB, "Les sites « ${cat.label} » sont bloqués sur tous tes navigateurs.")
+        if (lim == 0) return Verdict.Block(BlockReason.WEB, "Les sites «\u00A0${cat.label}\u00A0» sont bloqués sur tous tes navigateurs.")
         val left = lim * 60_000L - msToday
-        if (left <= 0) return Verdict.Block(BlockReason.WEB, "Tu as utilisé tes ${fmtMin(lim)} de ${cat.label.lowercase()} sur le web aujourd'hui.")
+        if (left <= 0) return Verdict.Block(BlockReason.WEB, "Tu as utilisé tes ${fmtMin(lim)} pour «\u00A0${cat.label}\u00A0» sur le web aujourd'hui.")
         return Verdict.Limited(left)
     }
 
@@ -326,6 +327,19 @@ object Policy {
             (new.intentionPause || !old.intentionPause)
     }
 
+    fun isStricter(new: WebLimit, old: WebLimit?): Boolean =
+        old == null || !old.enabled || (new.enabled && new.finalDaily <= old.finalDaily)
+
+    /** Une plage qui couvre au moins tout ce que couvrait l'ancienne (plus longue, plus de jours) est plus stricte. */
+    fun isStricter(new: Schedule, old: Schedule?): Boolean {
+        if (old == null || !old.enabled) return true
+        if (!new.enabled || !new.days.containsAll(old.days)) return false
+        fun len(sc: Schedule) = (sc.end - sc.start + 1440) % 1440
+        val shift = (old.start - new.start + 1440) % 1440
+        // Commencer plus tard dans la journée ne couvre l'ancienne plage que si la veille est couverte aussi.
+        return shift + len(old) <= len(new) && (new.start <= old.start || new.days.size == 7)
+    }
+
     private fun loosen(title: String, build: (PendingChange) -> PendingChange): EditResult {
         val s = Store.value
         val now = System.currentTimeMillis()
@@ -348,13 +362,11 @@ object Policy {
     }
 
     fun submitRemoveApp(pkg: String, label: String): EditResult =
-        loosen("Retirer la limite de $label") { it.copy(removePkg = pkg) }
+        loosen("Retirer la limite ${deLabel(label)}") { it.copy(removePkg = pkg) }
 
     fun submitWebLimit(new: WebLimit): EditResult {
         val old = Store.value.web.firstOrNull { it.category == new.category }
-        val stricter = old == null || !old.enabled ||
-            (new.enabled && new.finalDaily <= old.finalDaily)
-        if (stricter) {
+        if (isStricter(new, old)) {
             Store.update { s -> s.copy(web = s.web.filter { it.category != new.category } + new) }
             return EditResult.Applied
         }
@@ -363,12 +375,11 @@ object Policy {
 
     fun submitSchedule(new: Schedule): EditResult {
         val old = Store.value.schedules.firstOrNull { it.id == new.id }
-        val stricter = old == null || (new.enabled && new.copy(enabled = true) == old.copy(enabled = true))
-        if (stricter) {
+        if (isStricter(new, old)) {
             Store.update { s -> s.copy(schedules = s.schedules.filter { it.id != new.id } + new) }
             return EditResult.Applied
         }
-        return loosen("Modifier « ${new.name} »") { it.copy(schedule = new) }
+        return loosen("Modifier «\u00A0${new.name}\u00A0»") { it.copy(schedule = new) }
     }
 
     fun submitRemoveSchedule(sc: Schedule): EditResult {
@@ -376,7 +387,7 @@ object Policy {
             Store.update { s -> s.copy(schedules = s.schedules.filter { it.id != sc.id }) }
             return EditResult.Applied
         }
-        return loosen("Supprimer « ${sc.name} »") { it.copy(removeScheduleId = sc.id) }
+        return loosen("Supprimer «\u00A0${sc.name}\u00A0»") { it.copy(removeScheduleId = sc.id) }
     }
 
     fun submitTotalBudget(enforced: Boolean): EditResult {

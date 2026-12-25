@@ -20,9 +20,9 @@ import app.declic.R
 
 /**
  * Design system Déclic.
- * Direction : calme, éditorial, "papier et encre". Une seule couleur d'accent (vert forêt),
- * des surfaces tonales sans bordures, un serif (Fraunces) pour les titres et les grands chiffres,
- * un sans-serif (DM Sans) pour l'interface. Clair et sombre suivent le réglage du téléphone.
+ * Direction : clair, neutre, direct. Du blanc, du gris, une encre presque noire, et une seule couleur
+ * d'accent (vert) qui veut toujours dire "tout va bien". L'ambre prévient, le rouge dit "fermé".
+ * Une seule famille de caractères (DM Sans), et de la hiérarchie par la taille plutôt que par la décoration.
  */
 data class Palette(
     val bg: Color,
@@ -43,38 +43,38 @@ data class Palette(
 )
 
 val LightPalette = Palette(
-    bg = Color(0xFFF5F2EB),
+    bg = Color(0xFFF5F5F7),
     surface = Color(0xFFFFFFFF),
-    surfaceAlt = Color(0xFFECE7DD),
-    ink = Color(0xFF1C1B18),
-    inkSoft = Color(0xFF6A665D),
-    inkFaint = Color(0xFFA9A398),
-    line = Color(0xFFE3DED3),
-    accent = Color(0xFF2F6B4F),
-    accentSoft = Color(0xFFDDE9E0),
+    surfaceAlt = Color(0xFFEAEAEE),
+    ink = Color(0xFF111114),
+    inkSoft = Color(0xFF5F5F68),
+    inkFaint = Color(0xFFA3A3AC),
+    line = Color(0xFFE3E3E8),
+    accent = Color(0xFF0A7A50),
+    accentSoft = Color(0xFFDCF3E7),
     onAccent = Color(0xFFFFFFFF),
-    warn = Color(0xFFB7791F),
-    warnSoft = Color(0xFFF6EAD5),
-    over = Color(0xFFB84A32),
-    overSoft = Color(0xFFF5E0DA),
+    warn = Color(0xFF8F5400),
+    warnSoft = Color(0xFFFCEFD6),
+    over = Color(0xFFBF3219),
+    overSoft = Color(0xFFFCE6E1),
     isDark = false
 )
 
 val DarkPalette = Palette(
-    bg = Color(0xFF111110),
-    surface = Color(0xFF1B1B19),
-    surfaceAlt = Color(0xFF262522),
-    ink = Color(0xFFF1EEE7),
-    inkSoft = Color(0xFF9D988D),
-    inkFaint = Color(0xFF5E5A53),
-    line = Color(0xFF2D2C28),
-    accent = Color(0xFF7DC59E),
-    accentSoft = Color(0xFF1F3329),
-    onAccent = Color(0xFF0E1A13),
-    warn = Color(0xFFE2A957),
-    warnSoft = Color(0xFF3A2E1C),
-    over = Color(0xFFE5826A),
-    overSoft = Color(0xFF3B2420),
+    bg = Color(0xFF0C0C0E),
+    surface = Color(0xFF19191C),
+    surfaceAlt = Color(0xFF2A2A2F),
+    ink = Color(0xFFF4F4F6),
+    inkSoft = Color(0xFFA6A6B0),
+    inkFaint = Color(0xFF66666F),
+    line = Color(0xFF2C2C31),
+    accent = Color(0xFF4ADE9B),
+    accentSoft = Color(0xFF123324),
+    onAccent = Color(0xFF06281A),
+    warn = Color(0xFFF5B544),
+    warnSoft = Color(0xFF38290D),
+    over = Color(0xFFFF8570),
+    overSoft = Color(0xFF3D1C16),
     isDark = true
 )
 
@@ -98,7 +98,7 @@ object C {
     val overSoft: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.overSoft
     val isDark: Boolean @Composable @ReadOnlyComposable get() = LocalPalette.current.isDark
 
-    /** Couleur d'une jauge : accent tant que ça va, ambre à l'approche, rouge brique au-delà. */
+    /** Couleur d'une jauge : accent tant que ça va, ambre à l'approche, rouge au-delà. */
     @Composable
     @ReadOnlyComposable
     fun gauge(p: Float): Color = when {
@@ -108,12 +108,6 @@ object C {
     }
 }
 
-val Serif = FontFamily(
-    Font(R.font.fraunces_regular, FontWeight.Normal),
-    Font(R.font.fraunces_medium, FontWeight.Medium),
-    Font(R.font.fraunces_semibold, FontWeight.SemiBold)
-)
-
 val Sans = FontFamily(
     Font(R.font.dmsans_regular, FontWeight.Normal),
     Font(R.font.dmsans_medium, FontWeight.Medium),
@@ -122,23 +116,22 @@ val Sans = FontFamily(
 )
 
 private val typo = Typography(
-    // Grands chiffres et titres : serif
-    displayLarge = TextStyle(fontFamily = Serif, fontWeight = FontWeight.Medium, fontSize = 56.sp, lineHeight = 60.sp, letterSpacing = (-1.2).sp),
-    displayMedium = TextStyle(fontFamily = Serif, fontWeight = FontWeight.Medium, fontSize = 44.sp, lineHeight = 48.sp, letterSpacing = (-0.8).sp),
-    displaySmall = TextStyle(fontFamily = Serif, fontWeight = FontWeight.Medium, fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-0.5).sp),
-    headlineLarge = TextStyle(fontFamily = Serif, fontWeight = FontWeight.Medium, fontSize = 32.sp, lineHeight = 38.sp, letterSpacing = (-0.4).sp),
-    headlineMedium = TextStyle(fontFamily = Serif, fontWeight = FontWeight.Medium, fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.3).sp),
-    headlineSmall = TextStyle(fontFamily = Serif, fontWeight = FontWeight.Medium, fontSize = 23.sp, lineHeight = 29.sp, letterSpacing = (-0.2).sp),
-    // Interface : sans-serif
-    titleLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp),
-    titleMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
-    titleSmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
+    // Un seul très grand chiffre par écran
+    displayLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 68.sp, lineHeight = 72.sp, letterSpacing = (-3).sp),
+    displayMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 48.sp, lineHeight = 54.sp, letterSpacing = (-1.8).sp),
+    displaySmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 36.sp, lineHeight = 42.sp, letterSpacing = (-1.1).sp),
+    headlineLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = (-0.7).sp),
+    headlineMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = (-0.5).sp),
+    headlineSmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 21.sp, lineHeight = 27.sp, letterSpacing = (-0.3).sp),
+    titleLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp, letterSpacing = (-0.1).sp),
+    titleMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 22.sp),
+    titleSmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp),
     bodyLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
     bodyMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp),
-    bodySmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp),
+    bodySmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 19.sp),
     labelLarge = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 20.sp),
-    labelMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp),
-    labelSmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.9.sp)
+    labelMedium = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 18.sp),
+    labelSmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp)
 )
 
 @Composable

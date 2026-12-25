@@ -157,7 +157,7 @@ object Recommender {
             if (opensFinal != null) append(" et $opensFinal ouvertures max")
             append(".")
             p.goals.firstOrNull()?.let { g ->
-                if (goalBoost(g, s.category) > 1.0) append(" Prioritaire pour ton objectif « ${g.label.lowercase()} ».")
+                if (goalBoost(g, s.category) > 1.0) append(" Prioritaire pour ton objectif «\u00A0${g.label.lowercase()}\u00A0».")
             }
             if (pause) append(" Une pause de respiration s'affichera avant chaque ouverture.")
             if (!measured) append(" Sera recalibré après 3 jours d'observation.")

@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#FF111110</color>
+    <color name="bg">#FF0C0C0E</color>
+    <color name="w_bg">#FF1A1A1E</color>
+    <color name="w_ink">#FFF4F4F6</color>
+    <color name="w_soft">#FFA6A6AE</color>
+    <color name="w_ok">#FF4ADE9B</color>
+    <color name="w_warn">#FFF2B45A</color>
+    <color name="w_over">#FFFF8A73</color>
 </resources>

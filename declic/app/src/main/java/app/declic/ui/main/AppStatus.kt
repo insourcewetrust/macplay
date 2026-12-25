@@ -1,136 +1,178 @@
 package app.declic.ui.main
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.declic.data.Day
 import app.declic.data.DayUsage
 import app.declic.data.Store
+import app.declic.data.fmtClock
+import app.declic.data.fmtMin
 import app.declic.data.fmtMs
 import app.declic.logic.BlockReason
 import app.declic.logic.Policy
 import app.declic.logic.Verdict
 import app.declic.model.AppLimit
 import app.declic.model.AppState
+import app.declic.model.WebLimit
 import app.declic.ui.components.AppIcon
-import app.declic.ui.components.ProgressLine
-import app.declic.ui.components.Tag
+import app.declic.ui.components.Gap
+import app.declic.ui.components.IconTile
+import app.declic.ui.components.ListRow
+import app.declic.ui.components.Meter
 import app.declic.ui.theme.C
+import app.declic.ui.theme.Ico
 
-/** Résumé lisible d'une app : un statut, une barre, une phrase. */
-data class AppSummary(
-    val blocked: Boolean,
-    val headline: String,
-    val progress: Float,
-    val line: String?,
-    val warn: Boolean
-)
+/** L'état d'une app ou d'un site en deux infos : [value] (combien il reste, ou quand ça rouvre) et [line] (pourquoi). */
+data class Status(val blocked: Boolean, val value: String, val line: String?, val warn: Boolean = false)
 
-fun summarize(s: AppState, l: AppLimit, usage: DayUsage): AppSummary {
+/** Quand ça rouvre, dit simplement : "à 15h40", "demain", "lundi", "1 janv.". */
+fun backAt(until: Long, now: Long = System.currentTimeMillis()): String {
+    val today = Day.of(now)
+    val d = Day.of(until)
+    val minute = Day.minuteOf(until)
+    return when {
+        d == today -> "à ${fmtClock(minute)}"
+        d == today + 1 && minute == 0 -> "demain"
+        d == today + 1 -> "demain à ${fmtClock(minute)}"
+        d <= today + 7 -> Day.long(d).substringBefore(' ').lowercase()
+        else -> "le ${Day.short(d)}"
+    }
+}
+
+/** "jusqu'à 15h40", "jusqu'à demain", "jusqu'au 1 janv.". */
+fun untilText(until: Long, now: Long = System.currentTimeMillis()): String = backAt(until, now).let {
+    if (it.startsWith("à ")) "jusqu'$it" else if (it.startsWith("le ")) "jusqu'au ${it.drop(3)}" else "jusqu'à $it"
+}
+
+fun plural(n: Int, word: String): String = "$n $word" + if (n > 1) "s" else ""
+
+/** Pourquoi c'est fermé, en quelques mots. */
+fun whyBlocked(s: AppState, r: BlockReason): String = when (r) {
+    BlockReason.DAILY -> "Temps du jour utilisé"
+    BlockReason.OPENS -> "Ouvertures du jour utilisées"
+    BlockReason.WEEKLY -> "Temps de la semaine utilisé"
+    BlockReason.MONTHLY -> "Temps du mois utilisé"
+    BlockReason.BUDGET -> "Budget total du jour atteint"
+    BlockReason.SCHEDULE -> Policy.activeSchedule(s)?.name ?: "Horaire sans écran"
+    BlockReason.FOCUS -> "Concentration en cours"
+    BlockReason.BLOCKED_APP -> "Pendant tout le programme"
+    BlockReason.WEB -> "Temps du jour utilisé"
+    BlockReason.PROTECTION -> "Mode Béton"
+}
+
+fun appStatus(s: AppState, l: AppLimit, usage: DayUsage): Status {
     val appMs = usage.appMs[l.pkg] ?: 0L
     val opens = Store.opensToday(l.pkg)
-    val essential = l.pkg in s.settings.essentials || l.pkg in s.settings.excluded
-    val v = Policy.evaluateApp(s, l.pkg, l.category, appMs, usage.totalMs, opens, essential)
-    val gauges = Policy.gauges(s, l, appMs, opens)
-    val time = gauges.filter { !it.isCount }
-    val opensG = gauges.firstOrNull { it.isCount }
-
+    val free = l.pkg in s.settings.essentials || l.pkg in s.settings.excluded
+    val v = Policy.evaluateApp(s, l.pkg, l.category, appMs, usage.totalMs, opens, free)
     if (v is Verdict.Block) {
-        val line = when (v.reason) {
-            BlockReason.DAILY -> "Tes ${fmtMs(time.firstOrNull { it.label == "Aujourd'hui" }?.limit ?: 0)} du jour sont utilisées"
-            BlockReason.OPENS -> "Tes ${opensG?.limit ?: 0} ouvertures du jour sont utilisées"
-            BlockReason.WEEKLY -> "L'enveloppe de la semaine est utilisée"
-            BlockReason.MONTHLY -> "L'enveloppe du mois est utilisée"
-            BlockReason.BUDGET -> "Ton budget d'écran du jour est atteint"
-            BlockReason.SCHEDULE -> "Plage sans écran en cours"
-            BlockReason.FOCUS -> "Session focus en cours"
-            BlockReason.BLOCKED_APP -> "En pause pendant tout le programme"
-            else -> null
-        }
-        return AppSummary(true, Policy.blockedLabel(s, v.reason), 1f, line, false)
+        val until = Policy.blockedUntil(s, v.reason)
+        return Status(true, until?.let { backAt(it).replaceFirstChar { c -> c.uppercase() } } ?: "Bloquée", whyBlocked(s, v.reason))
     }
-
-    val binding = time.minByOrNull { it.leftMs }
+    if (free) return Status(false, "Libre", "Toujours accessible")
+    val now = System.currentTimeMillis()
     val remaining = (v as? Verdict.Limited)?.remainingMs
-    val headline = when {
-        remaining != null -> "${fmtMs(remaining)} restantes"
-        opensG != null -> "${(opensG.limit - opensG.used).coerceAtLeast(0)} ouvertures"
-        else -> "Libre"
-    }
-    val opensLeft: Int? = opensG?.let { (it.limit - it.used).coerceAtLeast(0).toInt() }
+    if (s.passPkg == l.pkg && now < s.passUntil) return Status(false, fmtMs(s.passUntil - now), "Pass d'urgence en cours", true)
+
+    val gauges = Policy.gauges(s, l, appMs, opens)
+    val opensLeft = gauges.firstOrNull { it.isCount }?.let { (it.limit - it.used).coerceAtLeast(0).toInt() }
+    val tightest = gauges.filter { !it.isCount }.minByOrNull { it.leftMs }
     val line = when {
-        opensLeft == 0 -> "Dernière ouverture du jour en cours"
-        remaining != null && (binding == null || remaining < binding.leftMs - 30_000L) -> "Limité par ton budget d'écran du jour"
-        binding?.label == "Semaine" -> "Limité par l'enveloppe de la semaine"
-        binding?.label == "Mois" -> "Limité par l'enveloppe du mois"
-        opensLeft != null && remaining != null -> "Encore $opensLeft ouverture${if (opensLeft > 1) "s" else ""} possible${if (opensLeft > 1) "s" else ""}"
+        opensLeft == 0 -> "Dernière ouverture du jour"
+        remaining != null && (tightest == null || remaining < tightest.leftMs - 30_000L) -> "Selon ton budget total du jour"
+        tightest?.label == "Semaine" -> "Pour le reste de la semaine"
+        tightest?.label == "Mois" -> "Pour le reste du mois"
+        opensLeft != null && remaining != null -> if (opensLeft > 1) "Encore $opensLeft ouvertures" else "Encore 1 ouverture"
         else -> null
     }
-    val progress = gauges.maxOfOrNull { it.ratio } ?: 0f
-    val warn = (remaining != null && remaining < 5 * 60_000L) || opensLeft == 0
-    return AppSummary(false, headline, progress, line, warn)
+    val value = when {
+        remaining != null -> fmtMs(remaining)
+        opensLeft != null -> plural(opensLeft, "ouverture")
+        else -> "Libre"
+    }
+    return Status(false, value, line, (remaining != null && remaining < 5 * 60_000L) || opensLeft == 0)
 }
 
-@Composable
-fun AppStatusRow(s: AppState, l: AppLimit, usage: DayUsage, onClick: (() -> Unit)? = null) {
-    val sum = summarize(s, l, usage)
-    Row(
-        Modifier.fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AppIcon(l.pkg, l.label, 44.dp)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(l.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1)
-                Spacer(Modifier.width(8.dp))
-                if (sum.blocked) Tag(sum.headline, C.over, C.overSoft)
-                else Text(sum.headline, style = MaterialTheme.typography.titleSmall, color = if (sum.warn) C.warn else C.ink)
+fun siteStatus(s: AppState, w: WebLimit): Status {
+    val used = if (s.today.epochDay == Day.today()) s.today.webMs[w.category.name] ?: 0L else 0L
+    return when (val v = Policy.webVerdict(s, w.category, used)) {
+        is Verdict.Block -> {
+            val lim = w.current(app.declic.logic.ProgramEngine.factor(s.program))
+            val until = when {
+                v.reason != BlockReason.WEB -> Policy.blockedUntil(s, v.reason)
+                lim > 0 -> Day.start(Day.today() + 1)
+                else -> null
             }
-            Spacer(Modifier.height(10.dp))
-            ProgressLine(sum.progress, color = if (sum.blocked) C.over else null)
-            if (sum.line != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(sum.line, style = MaterialTheme.typography.bodySmall, color = if (sum.blocked) C.inkSoft else if (sum.warn) C.warn else C.inkSoft, maxLines = 1)
-            }
+            Status(true, until?.let { backAt(it).replaceFirstChar { c -> c.uppercase() } } ?: "Bloqués", if (until == null) "En permanence" else whyBlocked(s, v.reason))
         }
+        is Verdict.Limited -> Status(false, fmtMs(v.remainingMs), "Dans tes navigateurs", v.remainingMs < 5 * 60_000L)
+        Verdict.Allow -> Status(false, "Libre", null)
     }
 }
 
-/** Détail complet des jauges, pour la fiche d'une app. */
+@Composable
+fun AppStatusRow(l: AppLimit, st: Status, onClick: () -> Unit) = ListRow(
+    title = l.label, subtitle = st.line, leading = { AppIcon(l.pkg, l.label, dimmed = st.blocked) },
+    value = st.value, valueColor = if (st.blocked) C.inkSoft else if (st.warn) C.warn else C.ink, onClick = onClick
+)
+
+@Composable
+fun SiteStatusRow(w: WebLimit, st: Status, onClick: () -> Unit) = ListRow(
+    title = "Sites : ${w.category.label.lowercase()}", subtitle = st.line,
+    leading = { IconTile(Ico.web(w.category), tint = if (st.blocked) C.inkSoft else C.ink) },
+    value = st.value, valueColor = if (st.blocked) C.inkSoft else if (st.warn) C.warn else C.ink, onClick = onClick
+)
+
+/** Toutes les jauges d'une app : temps, ouvertures, semaine, mois. */
 @Composable
 fun GaugeRows(s: AppState, l: AppLimit, usage: DayUsage) {
-    val appMs = usage.appMs[l.pkg] ?: 0L
-    val gauges = Policy.gauges(s, l, appMs, Store.opensToday(l.pkg))
-    gauges.forEachIndexed { i, g ->
-        if (i > 0) app.declic.ui.components.Hairline()
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+    Policy.gauges(s, l, usage.appMs[l.pkg] ?: 0L, Store.opensToday(l.pkg)).forEachIndexed { i, g ->
+        if (i > 0) Gap()
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    when (g.label) { "Aujourd'hui" -> "Temps aujourd'hui"; "Ouvertures" -> "Ouvertures aujourd'hui"; "Semaine" -> "Enveloppe de la semaine"; else -> "Enveloppe du mois" },
-                    style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f)
+                    when (g.label) { "Aujourd'hui" -> "Temps du jour"; "Ouvertures" -> "Ouvertures du jour"; "Semaine" -> "Temps de la semaine"; else -> "Temps du mois" },
+                    style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f)
                 )
                 Text(
                     if (g.isCount) "${g.used} sur ${g.limit}" else "${fmtMs(g.used)} sur ${fmtMs(g.limit)}",
-                    style = MaterialTheme.typography.labelMedium, color = if (g.exhausted) C.over else C.inkSoft
+                    style = MaterialTheme.typography.bodySmall, color = if (g.exhausted) C.over else C.inkSoft
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            ProgressLine(g.ratio, height = 4.dp)
-            Spacer(Modifier.height(6.dp))
-            Text("Se recharge ${g.reset}", style = MaterialTheme.typography.bodySmall, color = C.inkFaint)
+            Spacer(Modifier.height(10.dp))
+            Meter(g.ratio)
         }
+    }
+}
+
+fun delayLabel(h: Int) = if (h >= 48) "${h / 24} jours" else "$h heures"
+
+fun daysLabel(days: List<Int>): String = when {
+    days.size == 7 -> "tous les jours"
+    days == listOf(1, 2, 3, 4, 5) -> "en semaine"
+    days == listOf(6, 7) -> "le week-end"
+    else -> days.joinToString(" ") { listOf("lun", "mar", "mer", "jeu", "ven", "sam", "dim")[it - 1] }
+}
+
+/** La limite d'une app en quelques mots, pour les listes. */
+fun limitLabel(s: AppState, l: AppLimit): String {
+    val f = app.declic.logic.ProgramEngine.factor(s.program)
+    val d = l.currentDaily(f)
+    val o = l.currentOpens(f)
+    return when {
+        d == 0 -> "Bloquée"
+        d != null -> "${fmtMin(d)} / jour"
+        o != null -> "$o ouv. / jour"
+        else -> "Pause avant"
     }
 }

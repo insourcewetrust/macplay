@@ -45,7 +45,7 @@ Le filtre web confie les requêtes DNS à Android, sans passer par un service ti
 | Durcir une règle : immédiat. L'assouplir : délai de réflexion (24 h, 3 jours ou 7 jours selon le rythme), annulable | ✅ v0.1 |
 | **Mode Béton** (1 à 90 jours) : aucun assouplissement possible, pages des réglages permettant de désactiver ou désinstaller Déclic fermées automatiquement | ✅ v0.1 |
 | Anti-désinstallation via administrateur de l'appareil | ✅ v0.1 |
-| Pause d'intention : écran de respiration de 8 s avant d'ouvrir une app piégeuse, avec « Je laisse tomber » | ✅ v0.1 |
+| Pause d'intention : écran de respiration de 3 s avant d'ouvrir une app piégeuse, avec « Je laisse tomber » | ✅ v0.1 |
 | Alertes « plus que 5 min » et « plus qu'1 min » | ✅ v0.1 |
 | Session focus non interruptible | ✅ v0.1 |
 | Apps essentielles toujours accessibles (téléphone, SMS, réveil, GPS...) | ✅ v0.1 |
@@ -110,7 +110,7 @@ app/src/main/java/app/declic/
 ├── logic/       Analyzer (analyse), Recommender (plan), ProgramEngine (sevrage, score, badges), Policy (règles et anti-contournement)
 ├── service/     GuardService (accessibilité), DnsVpnService (filtre web), admin et démarrage
 ├── work/        Tâche de fond horaire (historique, paliers, bilans), notifications
-└── ui/          Jetpack Compose : onboarding, Aujourd'hui, Progrès, Limites, Moi, écrans de blocage et de pause
+└── ui/          Jetpack Compose : onboarding, Aujourd'hui, Règles, Progrès, écrans de blocage et de pause
 ```
 
 Kotlin, Jetpack Compose (Material 3), WorkManager, kotlinx.serialization. minSdk 26 (Android 8), targetSdk 35.

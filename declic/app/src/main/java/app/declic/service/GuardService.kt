@@ -506,7 +506,7 @@ class GuardService : AccessibilityService() {
         lastDnsBlock = now
         dnsBlockedAt[base] = now
         val v = Policy.webVerdict(Store.value, cat, Store.webMsToday(cat))
-        val detail = (if (v is Verdict.Block) v.detail else "Les sites « ${cat.label} » sont coupés pour le moment.")
+        val detail = (if (v is Verdict.Block) v.detail else "Les sites «\u00A0${cat.label}\u00A0» sont coupés pour le moment.")
         lastBarHost = null // après le retour arrière, on relira l'adresse réelle
         block(fg, BlockReason.WEB, "$base\n\n$detail", back = true, web = true)
     }

@@ -12,300 +12,305 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.SentimentDissatisfied
 import androidx.compose.material.icons.rounded.SentimentNeutral
 import androidx.compose.material.icons.rounded.SentimentSatisfied
 import androidx.compose.material.icons.rounded.SentimentVeryDissatisfied
 import androidx.compose.material.icons.rounded.SentimentVerySatisfied
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.declic.data.Day
 import app.declic.data.Store
 import app.declic.data.fmtMin
 import app.declic.logic.Badges
 import app.declic.logic.ProgramEngine
 import app.declic.logic.Stats
+import app.declic.model.CheckIn
 import app.declic.ui.components.AppIcon
-import app.declic.ui.components.ListRow
 import app.declic.ui.components.Bars
 import app.declic.ui.components.Card
+import app.declic.ui.components.DotState
+import app.declic.ui.components.Feedback
+import app.declic.ui.components.Gap
 import app.declic.ui.components.Group
-import app.declic.ui.components.Hairline
-import app.declic.ui.components.Overline
-import app.declic.ui.components.Ring
+import app.declic.ui.components.ListRow
+import app.declic.ui.components.Page
+import app.declic.ui.components.PrimaryButton
 import app.declic.ui.components.Screen
+import app.declic.ui.components.SectionTitle
 import app.declic.ui.components.Segmented
+import app.declic.ui.components.SelectChip
 import app.declic.ui.components.StatCell
 import app.declic.ui.components.StepChart
+import app.declic.ui.components.WeekStrip
+import app.declic.ui.components.textFieldColors
 import app.declic.ui.theme.C
 import app.declic.ui.theme.Ico
 
-val MoodIcons: List<ImageVector> = listOf(
-    Icons.Rounded.SentimentVeryDissatisfied, Icons.Rounded.SentimentDissatisfied, Icons.Rounded.SentimentNeutral,
-    Icons.Rounded.SentimentSatisfied, Icons.Rounded.SentimentVerySatisfied
-)
+private fun signed(pct: Int): String = if (pct <= 0) "−${-pct} %" else "+$pct %"
 
+/** Une seule réponse en haut (est-ce que ça baisse ?), puis la semaine, puis le détail. */
 @Composable
 fun ProgressScreen() {
-    val s by Store.state.collectAsStateWithLifecycle()
+    val s by Store.state.collectAsState()
+    val nav = LocalNav.current
     val today = Day.today()
     val p = s.program
-    var rangeIdx by rememberSaveable { mutableIntStateOf(1) }
-    val range = listOf(7, 14, 30)[rangeIdx]
+    var rangeIdx by rememberSaveable { mutableIntStateOf(0) }
 
-    Screen(title = "Progrès", subtitle = "Ta trajectoire, jour après jour.") {
-        // Score et tendance
-        Card {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val score = ProgramEngine.score(s, today)
-                Ring(score / 100f, size = 96.dp, stroke = 8.dp, color = C.accent) {
-                    Text("$score", style = MaterialTheme.typography.headlineMedium)
-                }
-                Spacer(Modifier.width(20.dp))
-                Column {
-                    Overline("Score Déclic")
-                    Spacer(Modifier.height(4.dp))
-                    val avg = ProgramEngine.last7Average(s, today)
-                    if (p != null && avg != null && p.baselineMinutes > 0) {
-                        val pct = ((1.0 - avg.toDouble() / p.baselineMinutes) * 100).toInt()
-                        Text(if (pct >= 0) "−$pct %" else "+${-pct} %", style = MaterialTheme.typography.displaySmall, color = if (pct >= 0) C.accent else C.over)
-                        Text("en moyenne sur 7 jours, par rapport à ton départ (${fmtMin(p.baselineMinutes)})", style = MaterialTheme.typography.bodySmall, color = C.inkSoft)
-                    } else {
-                        Text("Bientôt", style = MaterialTheme.typography.headlineSmall)
-                        Text("Il faut au moins une journée complète.", style = MaterialTheme.typography.bodySmall, color = C.inkSoft)
-                    }
-                }
+    Screen("Progrès") {
+        val avg = ProgramEngine.last7Average(s, today)
+        Column(Modifier.padding(horizontal = 4.dp)) {
+            if (p != null && avg != null && p.baselineMinutes > 0) {
+                val pct = Math.round((avg.toFloat() / p.baselineMinutes - 1) * 100)
+                Text(signed(pct), style = MaterialTheme.typography.displayLarge, color = if (pct <= 0) C.accent else C.over)
+                Text("${fmtMin(avg)} par jour cette semaine, contre ${fmtMin(p.baselineMinutes)} au départ.", style = MaterialTheme.typography.bodyLarge, color = C.inkSoft)
+            } else if (avg != null) {
+                Text(fmtMin(avg), style = MaterialTheme.typography.displayLarge)
+                Text("par jour en moyenne cette semaine.", style = MaterialTheme.typography.bodyLarge, color = C.inkSoft)
+            } else {
+                Text("Premiers résultats demain", style = MaterialTheme.typography.headlineMedium)
+                Text("Il faut une journée complète pour comparer.", style = MaterialTheme.typography.bodyLarge, color = C.inkSoft)
             }
         }
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(24.dp))
 
-        // Historique
-        Overline("Jour après jour", Modifier.padding(start = 4.dp, bottom = 10.dp))
-        Card {
-            Segmented(listOf("7 jours", "14 jours", "30 jours"), rangeIdx) { rangeIdx = it }
-            Spacer(Modifier.height(20.dp))
-            val byDay = s.history.associateBy { it.epochDay }
-            val days = ((today - range + 1)..today).toList()
-            val values = days.map { byDay[it]?.totalMinutes ?: 0 }
-            val budgets = days.map { d -> byDay[d]?.budget ?: if (p != null && d >= p.startEpochDay) ProgramEngine.budget(p) else null }
-            val step = when (range) { 7 -> 1; 14 -> 2; else -> 5 }
-            Bars(values, budgets, days.mapIndexed { i, d -> if ((days.size - 1 - i) % step == 0) Day.dow(d).take(3) else "" })
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Legend(C.accent, "Sous le budget")
-                Spacer(Modifier.width(16.dp))
-                Legend(C.over, "Au-dessus")
-            }
-            val valid = values.filter { it > 0 }
-            if (valid.isNotEmpty()) {
-                Spacer(Modifier.height(16.dp))
-                Hairline(0.dp)
-                Spacer(Modifier.height(16.dp))
-                Row {
-                    StatCell(fmtMin(valid.average().toInt()), "moyenne", Modifier.weight(1f))
-                    StatCell(fmtMin(valid.min()), "meilleur jour", Modifier.weight(1f), color = C.accent)
-                    val ok = days.indices.count { i -> budgets[i] != null && values[i] > 0 && values[i] <= budgets[i]!! }
-                    StatCell("$ok", "jours réussis", Modifier.weight(1f))
-                }
-            }
-        }
-        Spacer(Modifier.height(28.dp))
-
-        // Ouvertures
-        val tracked = s.limits.map { it.pkg }.toSet()
-        if (tracked.isNotEmpty()) {
-            Overline("Ouvertures des apps limitées", Modifier.padding(start = 4.dp, bottom = 10.dp))
-            Card {
-                val avg7 = Stats.avgPerDay(s, tracked, today - 7, today)
-                val prev7 = Stats.avgPerDay(s, tracked, today - 14, today - 7)
-                val base = s.limits.sumOf { it.baselineOpens }
-                val ren = Stats.renounce(s, today - 6, today)
-                Row {
-                    StatCell(avg7?.let { "%.0f".format(it) } ?: "-", "par jour en moyenne (7 j)", Modifier.weight(1f))
-                    val trend = when {
-                        avg7 != null && base > 0 -> ((avg7 / base - 1) * 100).toInt() to "vs ton départ ($base)"
-                        avg7 != null && prev7 != null && prev7 > 0 -> ((avg7 / prev7 - 1) * 100).toInt() to "vs semaine d'avant"
-                        else -> null
-                    }
-                    StatCell(
-                        trend?.let { (v, _) -> if (v <= 0) "−${-v} %" else "+$v %" } ?: "-",
-                        trend?.second ?: "évolution",
-                        Modifier.weight(1f),
-                        color = if ((trend?.first ?: 0) <= 0) C.accent else C.over
-                    )
-                    StatCell(ren.pct?.let { "$it %" } ?: "-", "de renoncements à la pause (7 j)", Modifier.weight(1f), color = C.accent)
-                }
-                Spacer(Modifier.height(20.dp))
-                val oDays = ((today - range + 1)..today).toList()
-                val oVals = Stats.series(s, oDays, tracked, today)
-                val oStep = when (range) { 7 -> 1; 14 -> 2; else -> 5 }
-                Bars(oVals, List(oVals.size) { null }, oDays.mapIndexed { i, d -> if ((oDays.size - 1 - i) % oStep == 0) Day.dow(d).take(3) else "" }, height = 110.dp, neutral = true)
-                if (ren.pauses > 0) {
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        "Sur 7 jours, la pause s'est affichée ${ren.pauses} fois et tu as laissé tomber ${ren.renounced} fois. Les renoncements ne comptent pas comme des ouvertures.",
-                        style = MaterialTheme.typography.bodySmall, color = C.inkSoft
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Group(footer = "Moyenne sur 7 jours, comparée à ton point de départ.") {
-                s.limits.sortedBy { it.label.lowercase() }.forEachIndexed { i, l ->
-                    if (i > 0) Hairline(70.dp)
-                    val a = Stats.avgPerDay(s, setOf(l.pkg), today - 7, today)
-                    val todayN = if (s.today.epochDay == today) s.today.opens[l.pkg] ?: 0 else 0
-                    val r = Stats.renounce(s, today - 6, today, l.pkg)
-                    val sub = buildString {
-                        append("Aujourd'hui $todayN")
-                        if (a != null) append(", moyenne ${"%.1f".format(a)} par jour")
-                        if (l.baselineOpens > 0) append(", départ ${l.baselineOpens}")
-                        r.pct?.let { append(". Renonce $it %") }
-                    }
-                    val delta = if (a != null && l.baselineOpens > 0) ((a / l.baselineOpens - 1) * 100).toInt() else null
-                    ListRow(
-                        title = l.label, subtitle = sub,
-                        leading = { AppIcon(l.pkg, l.label, 36.dp) },
-                        trailingText = delta?.let { if (it <= 0) "−${-it} %" else "+$it %" },
-                        trailingColor = if ((delta ?: 0) <= 0) C.accent else C.over
-                    )
-                }
-            }
-        }
-
-        // Programme
         if (p != null) {
-            Overline("Ton programme", Modifier.padding(start = 4.dp, bottom = 10.dp))
+            SectionTitle(if (p.finished) "Objectif atteint" else "Semaine ${p.stepIndex + 1} sur ${p.totalSteps}")
             Card {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Cette semaine", style = MaterialTheme.typography.bodySmall, color = C.inkSoft)
-                        Text("${fmtMin(ProgramEngine.budget(p))} / jour", style = MaterialTheme.typography.headlineSmall)
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("Objectif", style = MaterialTheme.typography.bodySmall, color = C.inkSoft)
-                        Text(fmtMin(p.targetMinutes), style = MaterialTheme.typography.headlineSmall, color = C.accent)
-                    }
-                }
-                Spacer(Modifier.height(20.dp))
-                StepChart(ProgramEngine.curve(p), p.baselineMinutes, p.stepIndex)
+                val dots = weekDots(s, today)
+                val ok = dots.count { it.second == DotState.DONE }
+                WeekStrip(dots)
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    if (p.finished) "Objectif atteint. Tu es en mode maintien."
-                    else "Semaine ${p.stepIndex + 1} sur ${p.totalSteps}. Bilan dans ${ProgramEngine.daysLeftInStep(p, today)} jour(s) : 4 jours sur 7 sous le budget pour passer à la marche suivante.",
-                    style = MaterialTheme.typography.bodyMedium, color = C.inkSoft
+                    when {
+                        p.finished -> "Tu gardes ton budget de ${fmtMin(p.targetMinutes)} par jour."
+                        ok >= 4 -> "Semaine réussie. La suivante démarre dans ${plural(ProgramEngine.daysLeftInStep(p, today), "jour")}."
+                        else -> "Encore ${plural(4 - ok, "jour")} sous ${fmtMin(ProgramEngine.budget(p))} pour réussir la semaine."
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (!p.finished && p.totalSteps > 1) {
+                    Spacer(Modifier.height(20.dp))
+                    StepChart(ProgramEngine.curve(p), p.baselineMinutes, p.stepIndex, height = 72.dp)
+                    Spacer(Modifier.height(8.dp))
+                    Row {
+                        Text("Départ ${fmtMin(p.baselineMinutes)}", style = MaterialTheme.typography.bodySmall, color = C.inkSoft, modifier = Modifier.weight(1f))
+                        Text("Objectif ${fmtMin(p.targetMinutes)}", style = MaterialTheme.typography.bodySmall, color = C.inkSoft)
+                    }
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+
+        SectionTitle("Temps d'écran")
+        Card {
+            Segmented(listOf("7 jours", "30 jours"), rangeIdx) { rangeIdx = it }
+            Spacer(Modifier.height(20.dp))
+            val range = if (rangeIdx == 0) 7 else 30
+            // Jours terminés uniquement : comparer une journée en cours fausserait la lecture.
+            val days = ((today - range) until today).toList()
+            val byDay = s.history.associateBy { it.epochDay }
+            val values = days.map { byDay[it]?.totalMinutes ?: 0 }
+            val budgets = days.map { byDay[it]?.budget }
+            Bars(values, dayLabels(days, if (range == 7) 1 else 5), "Temps d'écran par jour sur $range jours", budgets = budgets)
+            val judged = days.indices.filter { budgets[it] != null && values[it] > 0 }
+            if (judged.isNotEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    "${judged.count { values[it] <= budgets[it]!! }} jours sur ${judged.size} sous ton budget. En pointillés, le budget.",
+                    style = MaterialTheme.typography.bodySmall, color = C.inkSoft
                 )
             }
-            if (p.logs.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                Group {
-                    p.logs.takeLast(8).reversed().forEachIndexed { i, l ->
-                        if (i > 0) Hairline()
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(if (l.advanced) C.accent else C.warn))
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text("Semaine du ${Day.short(l.startEpochDay)}", style = MaterialTheme.typography.titleSmall)
-                                Text(if (l.advanced) "Validée" else "Consolidée", style = MaterialTheme.typography.bodySmall, color = C.inkSoft)
-                            }
-                            Text("${l.successDays}/${l.totalDays} j, ${fmtMin(l.budget)}", style = MaterialTheme.typography.labelMedium, color = C.inkSoft)
-                        }
-                    }
-                }
-            } else Spacer(Modifier.height(28.dp))
         }
+        Spacer(Modifier.height(20.dp))
 
-        // Temps regagné
-        val rec = ProgramEngine.reclaimedMinutes(s)
-        Overline("Temps regagné", Modifier.padding(start = 4.dp, bottom = 10.dp))
-        Card {
-            Text(fmtMin(rec), style = MaterialTheme.typography.displayMedium, color = C.accent)
-            Text("récupérées sur ton point de départ", style = MaterialTheme.typography.bodyMedium, color = C.inkSoft)
-            Spacer(Modifier.height(20.dp))
-            Row {
-                StatCell("${rec / 360}", "livres", Modifier.weight(1f))
-                StatCell("${rec / 110}", "films", Modifier.weight(1f))
-                StatCell("${rec / 12}", "km à pied", Modifier.weight(1f))
-                StatCell("${rec / 480}", "nuits", Modifier.weight(1f))
+        val tracked = s.limits.map { it.pkg }.toSet()
+        Group {
+            if (tracked.isNotEmpty()) {
+                val a = Stats.avgPerDay(s, tracked, today - 7, today)
+                ListRow("Ouvertures", "De tes apps limitées", icon = Icons.Rounded.TouchApp, value = a?.let { "${Math.round(it)} / jour" }) { nav.push(Route.Opens) }
+                Gap()
             }
-        }
-        Spacer(Modifier.height(28.dp))
-
-        // Badges
-        Overline("Badges, ${s.badges.size} sur ${Badges.ALL.size}", Modifier.padding(start = 4.dp, bottom = 10.dp))
-        Card {
-            FlowRow(horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(18.dp), maxItemsInEachRow = 4) {
-                Badges.ALL.forEach { b ->
-                    val got = b.id in s.badges
-                    Column(Modifier.width(72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            Modifier.size(52.dp).clip(CircleShape).background(if (got) C.accentSoft else C.surfaceAlt),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(if (got) Ico.badge(b.id) else Icons.Rounded.Lock, null, tint = if (got) C.accent else C.inkFaint)
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text(b.title, style = MaterialTheme.typography.bodySmall, color = if (got) C.ink else C.inkFaint, textAlign = TextAlign.Center, maxLines = 2)
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(28.dp))
-
-        // Journal
-        if (s.checkins.isNotEmpty()) {
-            Group("Ton journal") {
-                s.checkins.takeLast(7).reversed().forEachIndexed { i, c ->
-                    if (i > 0) Hairline(56.dp)
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.Top) {
-                        Icon(MoodIcons.getOrElse(c.mood - 1) { MoodIcons[2] }, null, tint = C.accent, modifier = Modifier.size(26.dp))
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(Day.long(c.epochDay), style = MaterialTheme.typography.titleSmall)
-                            Text("Envies : " + listOf("aucune", "légères", "fortes", "très fortes").getOrElse(c.craving) { "?" }, style = MaterialTheme.typography.bodySmall, color = C.inkSoft)
-                            if (c.note.isNotBlank()) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(c.note, style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Card(Modifier.weight(1f), padding = 16.dp) { StatCell("${s.totalRenounced}", "fois où tu as renoncé de toi-même", color = C.accent) }
-            Card(Modifier.weight(1f), padding = 16.dp) { StatCell("${s.totalBlocks}", "tentatives bloquées") }
-            Card(Modifier.weight(1f), padding = 16.dp) { StatCell("${s.passes.size}", "pass d'urgence utilisés") }
+            ListRow("Temps regagné", icon = Icons.Rounded.HourglassBottom, value = fmtMin(ProgramEngine.reclaimedMinutes(s))) { nav.push(Route.Rewards) }
+            Gap()
+            ListRow("Badges", icon = Icons.Rounded.EmojiEvents, value = "${s.badges.size} sur ${Badges.ALL.size}") { nav.push(Route.Rewards) }
+            Gap()
+            ListRow("Journal", icon = Icons.Rounded.BookmarkBorder) { nav.push(Route.Journal) }
         }
     }
 }
 
 @Composable
-private fun Legend(c: Color, t: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(c))
-        Spacer(Modifier.width(6.dp))
-        Text(t, style = MaterialTheme.typography.bodySmall, color = C.inkSoft)
+fun OpensPage(onBack: () -> Unit) {
+    val s by Store.state.collectAsState()
+    val nav = LocalNav.current
+    val today = Day.today()
+    val tracked = s.limits.map { it.pkg }.toSet()
+    val avg = Stats.avgPerDay(s, tracked, today - 7, today)
+    val base = s.limits.sumOf { it.baselineOpens }
+    val ren = Stats.renounce(s, today - 6, today)
+    Page("Ouvertures", onBack, subtitle = "Combien de fois tu ouvres tes apps limitées.") {
+        Card {
+            Row {
+                StatCell(avg?.let { "${Math.round(it)}" } ?: "0", "par jour", Modifier.weight(1f))
+                if (avg != null && base > 0) {
+                    val d = Math.round((avg / base - 1) * 100).toInt()
+                    StatCell(signed(d), "depuis le départ", Modifier.weight(1f), color = if (d <= 0) C.accent else C.over)
+                }
+                StatCell(ren.pct?.let { "$it %" } ?: "0 %", "renoncés", Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(20.dp))
+            val days = ((today - 13)..today).toList()
+            Bars(Stats.series(s, days, tracked, today), dayLabels(days, 3), "Ouvertures par jour sur 14 jours", highlight = 13)
+            if (ren.pauses > 0) {
+                Spacer(Modifier.height(14.dp))
+                Text("Cette semaine, tu as renoncé ${ren.renounced} fois sur ${ren.pauses} devant la pause.", style = MaterialTheme.typography.bodySmall, color = C.inkSoft)
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        Group("Par app") {
+            s.limits.map { l -> l to (Stats.avgPerDay(s, setOf(l.pkg), today - 7, today) ?: 0.0) }.sortedByDescending { it.second }.forEachIndexed { i, (l, a) ->
+                if (i > 0) Gap()
+                val r = Stats.renounce(s, today - 6, today, l.pkg)
+                ListRow(
+                    l.label, listOfNotNull(if (l.baselineOpens > 0) "${l.baselineOpens} au départ" else null, r.pct?.let { "renonce $it %" }).joinToString(", ").ifEmpty { null },
+                    leading = { AppIcon(l.pkg, l.label) }, value = "${Math.round(a)} / jour"
+                ) { nav.push(Route.App(l.pkg)) }
+            }
+        }
+    }
+}
+
+@Composable
+fun RewardsPage(onBack: () -> Unit) {
+    val s by Store.state.collectAsState()
+    val rec = ProgramEngine.reclaimedMinutes(s)
+    val streak = ProgramEngine.streak(s, Day.today())
+    Page("Ce que tu as gagné", onBack) {
+        Text(fmtMin(rec), style = MaterialTheme.typography.displayMedium, color = C.accent)
+        Text(
+            when {
+                rec >= 720 -> "regagnées depuis le départ. De quoi lire ${rec / 360} livres ou marcher ${rec / 12} km."
+                rec >= 110 -> "regagnées depuis le départ. De quoi voir ${plural(rec / 110, "film")} ou marcher ${rec / 12} km."
+                else -> "regagnées depuis le départ. Chaque jour sous ton point de départ s'ajoute ici."
+            },
+            style = MaterialTheme.typography.bodyLarge, color = C.inkSoft
+        )
+        Spacer(Modifier.height(24.dp))
+        Card {
+            Row {
+                StatCell("$streak", if (streak > 1) "jours de suite" else "jour de suite", Modifier.weight(1f))
+                StatCell("${s.totalRenounced}", "renoncés", Modifier.weight(1f))
+                StatCell("${s.totalBlocks}", "blocages", Modifier.weight(1f))
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        Group("Badges") {
+            Badges.ALL.sortedByDescending { it.id in s.badges }.forEachIndexed { i, b ->
+                if (i > 0) Gap()
+                val got = b.id in s.badges
+                ListRow(b.title, b.desc, titleColor = if (got) C.ink else C.inkSoft, leading = {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(if (got) C.accentSoft else C.surfaceAlt), contentAlignment = Alignment.Center) {
+                        Icon(if (got) Ico.badge(b.id) else Icons.Rounded.Lock, if (got) "Obtenu" else "À débloquer", tint = if (got) C.accent else C.inkFaint, modifier = Modifier.size(22.dp))
+                    }
+                })
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Journal
+
+private val MOODS = listOf(
+    Icons.Rounded.SentimentVeryDissatisfied to "Très mal", Icons.Rounded.SentimentDissatisfied to "Pas terrible", Icons.Rounded.SentimentNeutral to "Moyen",
+    Icons.Rounded.SentimentSatisfied to "Bien", Icons.Rounded.SentimentVerySatisfied to "Très bien"
+)
+private val CRAVINGS = listOf("Aucune", "Légère", "Forte", "Très forte")
+
+@Composable
+fun JournalPage(onBack: () -> Unit) {
+    val s by Store.state.collectAsState()
+    val nav = LocalNav.current
+    val done = s.checkins.any { it.epochDay == Day.today() }
+    Page("Journal", onBack, bottom = { PrimaryButton(if (done) "Modifier mon bilan du jour" else "Faire mon bilan du jour") { nav.push(Route.CheckIn) } }) {
+        if (s.checkins.isEmpty()) Text("Note chaque soir comment tu te sens. Au bout de quelques jours, tu verras le lien avec ton temps d'écran.", style = MaterialTheme.typography.bodyLarge, color = C.inkSoft)
+        else Group {
+            s.checkins.sortedByDescending { it.epochDay }.take(30).forEachIndexed { i, c ->
+                if (i > 0) Gap()
+                val (icon, mood) = MOODS.getOrElse(c.mood - 1) { MOODS[2] }
+                ListRow(Day.long(c.epochDay), "$mood, envie ${CRAVINGS.getOrElse(c.craving) { "?" }.lowercase()}" + if (c.note.isNotBlank()) "\n${c.note}" else "", icon = icon)
+            }
+        }
+    }
+}
+
+@Composable
+fun CheckInPage(onDone: () -> Unit) {
+    val today = Day.today()
+    val old = remember { Store.value.checkins.firstOrNull { it.epochDay == today } }
+    var mood by remember { mutableIntStateOf(old?.mood ?: 0) }
+    var craving by remember { mutableIntStateOf(old?.craving ?: -1) }
+    var note by remember { mutableStateOf(old?.note ?: "") }
+    Page("Ta journée", onDone, close = true, bottom = {
+        PrimaryButton("Enregistrer", enabled = mood > 0 && craving >= 0) {
+            Store.update { s -> s.copy(checkins = s.checkins.filter { it.epochDay != today } + CheckIn(today, mood, craving, note.trim())) }
+            Feedback.say("Bilan enregistré")
+            onDone()
+        }
+    }) {
+        SectionTitle("Comment tu te sens ?")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            MOODS.forEachIndexed { i, (icon, label) ->
+                val sel = mood == i + 1
+                Box(
+                    Modifier.size(60.dp).clip(CircleShape).background(if (sel) C.ink else C.surface)
+                        .selectable(sel, role = Role.RadioButton) { mood = i + 1 }.semantics { contentDescription = label },
+                    contentAlignment = Alignment.Center
+                ) { Icon(icon, null, tint = if (sel) C.bg else C.inkSoft, modifier = Modifier.size(32.dp)) }
+            }
+        }
+        Text(MOODS.getOrNull(mood - 1)?.second ?: " ", style = MaterialTheme.typography.bodyMedium, color = C.inkSoft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+        Spacer(Modifier.height(20.dp))
+        SectionTitle("Ton envie de scroller")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            CRAVINGS.forEachIndexed { i, t -> SelectChip(t, craving == i) { craving = i } }
+        }
+        Spacer(Modifier.height(24.dp))
+        SectionTitle("Une note, si tu veux")
+        OutlinedTextField(
+            value = note, onValueChange = { note = it.take(280) }, placeholder = { Text("Ce que tu as fait à la place...", color = C.inkSoft) },
+            shape = RoundedCornerShape(20.dp), colors = textFieldColors(), textStyle = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp)
+        )
     }
 }

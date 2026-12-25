@@ -16,7 +16,6 @@ import app.declic.data.Store
 import app.declic.data.fmtClock
 import app.declic.data.fmtMin
 import app.declic.data.fmtMs
-import app.declic.logic.BlockReason
 import app.declic.logic.Policy
 import app.declic.logic.ProgramEngine
 import app.declic.logic.Verdict
@@ -42,20 +41,6 @@ class StatusWidget : AppWidgetProvider() {
         private val NAMES = intArrayOf(R.id.name1, R.id.name2, R.id.name3, R.id.name4, R.id.name5, R.id.name6)
         private val STATUS = intArrayOf(R.id.status1, R.id.status2, R.id.status3, R.id.status4, R.id.status5, R.id.status6)
 
-        private const val RED = 0xFFE5826A.toInt()
-        private const val AMBER = 0xFFE2A957.toInt()
-        private const val MINT = 0xFF7DC59E.toInt()
-
-        private fun short(r: BlockReason): String = when (r) {
-            BlockReason.DAILY -> "fini aujourd'hui"
-            BlockReason.OPENS -> "plus d'ouverture"
-            BlockReason.WEEKLY -> "jusqu'à lundi"
-            BlockReason.MONTHLY -> "jusqu'au mois pro"
-            BlockReason.BUDGET -> "budget épuisé"
-            BlockReason.SCHEDULE, BlockReason.FOCUS -> "en pause"
-            else -> "bloquée"
-        }
-
         fun refresh(ctx: Context, force: Boolean = true) {
             val now = System.currentTimeMillis()
             if (!force && now - last < 60_000) return
@@ -72,20 +57,23 @@ class StatusWidget : AppWidgetProvider() {
             val repo = Services.usage
             val u = repo.today()
             val f = ProgramEngine.factor(s.program)
+            val ok = ctx.getColor(R.color.w_ok)
+            val warn = ctx.getColor(R.color.w_warn)
+            val over = ctx.getColor(R.color.w_over)
             val views = RemoteViews(ctx.packageName, R.layout.widget_status)
 
             val sched = Policy.activeSchedule(s, System.currentTimeMillis())
             val header = when {
-                System.currentTimeMillis() < s.focusUntil -> "🎧 Session focus en cours"
+                System.currentTimeMillis() < s.focusUntil -> "Tu te concentres"
                 sched != null -> "${sched.name} jusqu'à ${fmtClock(sched.end)}"
-                else -> "Ce que tu peux encore ouvrir aujourd'hui"
+                else -> "Ce qu'il te reste aujourd'hui"
             }
             views.setTextViewText(R.id.header, header)
             val p = s.program
             if (p != null) {
                 val left = ProgramEngine.budget(p) - (u.totalMs / 60_000L).toInt()
-                views.setTextViewText(R.id.budget, if (left >= 0) "reste ${fmtMin(left)}" else "budget dépassé")
-                views.setTextColor(R.id.budget, if (left >= 0) MINT else RED)
+                views.setTextViewText(R.id.budget, if (left >= 0) "Reste ${fmtMin(left)}" else "Budget dépassé")
+                views.setTextColor(R.id.budget, if (left >= 0) ok else over)
             } else views.setTextViewText(R.id.budget, "")
 
             data class Row(val pkg: String, val label: String, val status: String, val color: Int, val rank: Int)
@@ -95,12 +83,12 @@ class StatusWidget : AppWidgetProvider() {
                 val v = Policy.evaluateApp(s, l.pkg, l.category, u.appMs[l.pkg] ?: 0L, u.totalMs, opens, essential)
                 val opensLeft = l.currentOpens(f)?.let { (it - opens).coerceAtLeast(0) }
                 when (v) {
-                    is Verdict.Block -> Row(l.pkg, l.label, Policy.blockedLabel(s, v.reason), RED, 0)
+                    is Verdict.Block -> Row(l.pkg, l.label, Policy.blockedLabel(s, v.reason), over, 0)
                     is Verdict.Limited -> {
                         val txt = fmtMs(v.remainingMs) + (opensLeft?.let { " · $it ouv." } ?: "")
-                        Row(l.pkg, l.label, txt, if (v.remainingMs < 5 * 60_000L || opensLeft == 1) AMBER else MINT, 1)
+                        Row(l.pkg, l.label, txt, if (v.remainingMs < 5 * 60_000L || opensLeft == 1) warn else ok, 1)
                     }
-                    Verdict.Allow -> Row(l.pkg, l.label, opensLeft?.let { "$it ouv." } ?: "libre", MINT, 2)
+                    Verdict.Allow -> Row(l.pkg, l.label, opensLeft?.let { "$it ouv." } ?: "Libre", ok, 2)
                 }
             }.sortedWith(compareBy<Row> { it.rank }.thenBy { it.label.lowercase() })
 

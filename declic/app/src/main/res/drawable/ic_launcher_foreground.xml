@@ -9,10 +9,10 @@
         android:fillColor="#00000000"
         android:pathData="M42,74.8 A23,23 0 1,1 66,74.8"
         android:strokeWidth="6"
-        android:strokeColor="#FFF5F2EB"
+        android:strokeColor="#FFFFFFFF"
         android:strokeLineCap="round" />
     <!-- Point -->
     <path
-        android:fillColor="#FF7DC59E"
+        android:fillColor="#FF4ADE9B"
         android:pathData="M54,54 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
 </vector>

@@ -144,4 +144,20 @@ class RulesTest {
         assertEquals("Réveil serein", Policy.activeSchedule(s, monday + 8 * HOUR + 60_000)!!.name)
         assertNull(Policy.activeSchedule(s, monday + 9 * HOUR))
     }
+
+    // ---------------- Horaires : durcir est immédiat, assouplir attend
+
+    @Test
+    fun `un horaire plus long s'applique de suite, plus court ou decale il attend`() {
+        val old = Schedule("n", "Coucher", "🌙", 22 * 60 + 30, 7 * 60)
+        assertTrue("début avancé", Policy.isStricter(old.copy(start = 21 * 60), old))
+        assertTrue("fin reculée", Policy.isStricter(old.copy(end = 8 * 60), old))
+        assertTrue("renommé", Policy.isStricter(old.copy(name = "Nuit"), old))
+        assertFalse("début retardé", Policy.isStricter(old.copy(start = 23 * 60), old))
+        assertFalse("décalé", Policy.isStricter(old.copy(start = 21 * 60, end = 5 * 60), old))
+        assertFalse("un jour de moins", Policy.isStricter(old.copy(days = listOf(1, 2, 3, 4, 5, 6)), old))
+        assertFalse("désactivé", Policy.isStricter(old.copy(enabled = false), old))
+        assertTrue("déjà désactivé", Policy.isStricter(old.copy(start = 23 * 60), old.copy(enabled = false)))
+        assertTrue("nouveau", Policy.isStricter(old, null))
+    }
 }
