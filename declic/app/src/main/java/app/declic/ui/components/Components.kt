@@ -16,6 +16,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,14 +74,20 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -122,12 +130,14 @@ fun Page(
     onBack: () -> Unit,
     subtitle: String? = null,
     close: Boolean = false,
+    actions: (@Composable () -> Unit)? = null,
     bottom: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(Modifier.fillMaxSize().background(C.bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
             IconAction(if (close) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack, if (close) "Fermer" else "Retour", onClick = onBack)
+            if (actions != null) { Spacer(Modifier.weight(1f)); actions() }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Gutter)) {
             if (title.isNotEmpty()) {
@@ -147,11 +157,11 @@ fun Page(
 
 /** Bouton icône, zone tactile de 48 dp. */
 @Composable
-fun IconAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+fun IconAction(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
-        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick),
+        Modifier.size(48.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Icon(icon, label, tint = C.ink) }
+    ) { Icon(icon, label, tint = if (enabled) C.ink else C.inkFaint) }
 }
 
 @Composable
@@ -454,13 +464,15 @@ enum class DotState(val spoken: String) {
     DONE("réussi"), MISSED("dépassé"), TODAY("aujourd'hui"), FUTURE("à venir"), NONE("sans donnée")
 }
 
-/** Les 7 jours de l'étape en cours : réussi, dépassé, aujourd'hui, à venir. */
+/** Les 7 jours de l'étape en cours : réussi, dépassé, aujourd'hui, à venir. Toucher un jour l'ouvre. */
 @Composable
-fun WeekStrip(days: List<Pair<String, DotState>>) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        days.forEach { (label, st) ->
+fun WeekStrip(days: List<Pair<String, DotState>>, onClick: ((Int) -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth()) {
+        days.forEachIndexed { i, (label, st) ->
+            val open = onClick != null && st != DotState.FUTURE && st != DotState.NONE
             Column(
-                Modifier.semantics(mergeDescendants = true) { contentDescription = "$label : ${st.spoken}" },
+                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).then(if (open) Modifier.clickable(role = Role.Button) { onClick?.invoke(i) } else Modifier)
+                    .padding(vertical = 4.dp).semantics(mergeDescendants = true) { contentDescription = "$label : ${st.spoken}" },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 val bg = when (st) { DotState.DONE -> C.accent; DotState.MISSED -> C.overSoft; else -> Color.Transparent }
@@ -479,77 +491,148 @@ fun WeekStrip(days: List<Pair<String, DotState>>) {
     }
 }
 
-/** Histogramme sobre : vert sous la limite, rouge au-dessus, gris sans limite. La limite est en pointillés. */
+/** Ce que dit un graphique : le total par défaut, ou la barre touchée. */
+data class BarInfo(val title: String, val value: String, val note: String = "")
+
+/** Toucher ou glisser à l'horizontale choisit une colonne ; toucher à nouveau la même désélectionne. */
+@Composable
+private fun Modifier.scrub(n: Int, selected: Int?, onSelect: (Int?) -> Unit): Modifier {
+    val haptic = LocalHapticFeedback.current
+    val now by rememberUpdatedState(selected)
+    val act by rememberUpdatedState(onSelect)
+    fun pick(i: Int?) { if (i != now) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); act(i) } }
+    fun at(x: Float, w: Int) = (x / w.coerceAtLeast(1) * n).toInt().coerceIn(0, (n - 1).coerceAtLeast(0))
+    return this
+        .pointerInput(n) { detectTapGestures { o -> at(o.x, size.width).let { pick(if (it == now) null else it) } } }
+        // Seul un geste horizontal est capté : la page défile normalement par-dessus le graphique.
+        .pointerInput(n) { detectHorizontalDragGestures(onDragStart = { pick(at(it.x, size.width)) }) { c, _ -> c.consume(); pick(at(c.position.x, size.width)) } }
+}
+
+/** Pour un lecteur d'écran, un graphique se parcourt comme un curseur. */
+private fun Modifier.chartSemantics(description: String, info: BarInfo, n: Int, selected: Int?, onSelect: (Int?) -> Unit): Modifier = clearAndSetSemantics {
+    contentDescription = description
+    stateDescription = listOf(info.title, info.value, info.note).filter { it.isNotEmpty() }.joinToString(", ")
+    if (n > 1) {
+        progressBarRangeInfo = ProgressBarRangeInfo((selected ?: (n - 1)).toFloat(), 0f..(n - 1).toFloat(), n - 2)
+        setProgress { v -> onSelect(v.roundToInt().coerceIn(0, n - 1)); true }
+    }
+}
+
+/**
+ * Histogramme sobre : vert sous la limite, rouge au-dessus, gris sans limite. La limite est en pointillés.
+ * [info] s'affiche au-dessus, à hauteur fixe pour que rien ne saute. [onOpen] mène au détail de la barre choisie.
+ */
 @Composable
 fun Bars(
-    values: List<Int>, labels: List<String>, description: String,
-    modifier: Modifier = Modifier, budgets: List<Int?> = emptyList(), height: Dp = 140.dp, highlight: Int? = null
+    values: List<Int>, labels: List<String>, description: String, info: BarInfo, selected: Int?, onSelect: (Int?) -> Unit,
+    modifier: Modifier = Modifier, budgets: List<Int?> = emptyList(), height: Dp = 140.dp, highlight: Int? = null, noteLines: Int = 1, onOpen: (() -> Unit)? = null
 ) {
     val max = ((values + budgets.filterNotNull()).maxOrNull() ?: 1).coerceAtLeast(1).toFloat() * 1.08f
     val anim = remember { Animatable(0f) }
-    LaunchedEffect(values) { anim.snapTo(0f); anim.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
+    LaunchedEffect(description) { anim.snapTo(0f); anim.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
     val accent = C.accent
     val over = C.over
     val faint = C.inkFaint
     val ink = C.ink
     val line = C.line
     val dash = C.inkSoft
-    Column(modifier.semantics(mergeDescendants = true) { contentDescription = description }) {
-        Canvas(Modifier.fillMaxWidth().height(height)) {
-            val n = values.size.coerceAtLeast(1)
-            val slot = size.width / n
-            val bw = (slot * 0.62f).coerceAtMost(30.dp.toPx())
-            val r = CornerRadius((bw / 2).coerceAtMost(8.dp.toPx()))
-            drawLine(line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
-            values.forEachIndexed { i, v ->
-                val b = budgets.getOrNull(i)
-                val h = (size.height * (v / max) * anim.value).coerceAtLeast(if (v > 0) 4.dp.toPx() else 0f)
-                val color = when {
-                    b != null -> if (v <= b) accent else over
-                    i == highlight -> ink
-                    else -> faint
-                }
-                if (h > 0) drawRoundRect(color, Offset(i * slot + (slot - bw) / 2, size.height - h), Size(bw, h), r)
+    Column(modifier) {
+        // Hauteur fixe, avec ou sans bouton : le graphique ne bouge pas sous le doigt.
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(info.title, style = MaterialTheme.typography.bodyMedium, color = C.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(info.value, style = MaterialTheme.typography.headlineMedium, maxLines = 1)
             }
-            budgets.forEachIndexed { i, b ->
-                if (b == null) return@forEachIndexed
-                val y = size.height - size.height * (b / max)
-                drawLine(
-                    dash, Offset(i * slot, y), Offset((i + 1) * slot, y), 1.5.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()), i * slot % 8.dp.toPx())
-                )
+            if (onOpen != null) {
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    Modifier.clip(Pill).background(C.surfaceAlt).clickable(role = Role.Button, onClickLabel = "Ouvrir ${info.title}", onClick = onOpen)
+                        .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Détail", style = MaterialTheme.typography.titleSmall)
+                        Icon(Icons.Rounded.ChevronRight, null, modifier = Modifier.size(20.dp))
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        // Chaque étiquette peut déborder sur ses voisines vides : jamais coupée, même sur 30 jours.
-        Row(Modifier.fillMaxWidth()) {
-            labels.forEach { l ->
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    if (l.isNotEmpty()) Text(
-                        l, style = MaterialTheme.typography.labelSmall, color = C.inkSoft, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible
+        Text(info.note, style = MaterialTheme.typography.bodySmall, color = C.inkSoft, minLines = noteLines, maxLines = noteLines, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(16.dp))
+        Column(Modifier.chartSemantics(description, info, values.size, selected, onSelect).scrub(values.size, selected, onSelect)) {
+            Canvas(Modifier.fillMaxWidth().height(height)) {
+                val n = values.size.coerceAtLeast(1)
+                val slot = size.width / n
+                val bw = (slot * 0.62f).coerceAtMost(30.dp.toPx())
+                val r = CornerRadius((bw / 2).coerceAtMost(8.dp.toPx()))
+                drawLine(line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+                values.forEachIndexed { i, v ->
+                    val b = budgets.getOrNull(i)
+                    val h = (size.height * (v / max) * anim.value).coerceAtLeast(if (v > 0) 4.dp.toPx() else 0f)
+                    val color = when {
+                        b != null -> if (v <= b) accent else over
+                        i == (selected ?: highlight) -> ink
+                        else -> faint
+                    }
+                    if (h > 0) drawRoundRect(color, Offset(i * slot + (slot - bw) / 2, size.height - h), Size(bw, h), r, alpha = if (selected != null && i != selected) 0.35f else 1f)
+                }
+                budgets.forEachIndexed { i, b ->
+                    if (b == null) return@forEachIndexed
+                    val y = size.height - size.height * (b / max)
+                    drawLine(
+                        dash, Offset(i * slot, y), Offset((i + 1) * slot, y), 1.5.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()), i * slot % 8.dp.toPx())
                     )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            // Chaque étiquette peut déborder sur ses voisines vides : jamais coupée, même sur 30 jours.
+            Row(Modifier.fillMaxWidth()) {
+                labels.forEachIndexed { i, l ->
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        if (l.isNotEmpty()) Text(
+                            l, style = MaterialTheme.typography.labelSmall, color = if (i == selected) C.ink else C.inkSoft,
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Visible
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-/** Le programme en escalier : une marche par semaine, la marche en cours en couleur. */
+/** Le programme en escalier : une marche par semaine, la marche en cours en couleur. Toucher une marche la choisit. */
 @Composable
-fun StepChart(budgets: List<Int>, baseline: Int, current: Int, modifier: Modifier = Modifier, height: Dp = 96.dp) {
+fun StepChart(
+    budgets: List<Int>, baseline: Int, current: Int, info: BarInfo, selected: Int?, onSelect: (Int?) -> Unit,
+    modifier: Modifier = Modifier, height: Dp = 96.dp
+) {
     val accent = C.accent
     val ink = C.ink
     val faint = C.surfaceAlt
     val max = (listOf(baseline) + budgets).max().coerceAtLeast(1).toFloat()
-    Canvas(modifier.fillMaxWidth().height(height).semantics { contentDescription = "Étape ${current + 1} sur ${budgets.size}" }) {
-        if (budgets.isEmpty()) return@Canvas
-        val gap = 4.dp.toPx()
-        val w = (size.width - gap * (budgets.size - 1)) / budgets.size
-        budgets.forEachIndexed { i, v ->
-            val h = size.height * (v / max)
-            val color = when { i == current -> accent; i < current -> ink; else -> faint }
-            drawRoundRect(color, Offset(i * (w + gap), size.height - h), Size(w, h), CornerRadius(6.dp.toPx().coerceAtMost(w / 2)))
+    Column(modifier) {
+        Canvas(
+            Modifier.fillMaxWidth().height(height).chartSemantics("Programme, étape par étape", info, budgets.size, selected, onSelect)
+                .scrub(budgets.size, selected, onSelect)
+        ) {
+            if (budgets.isEmpty()) return@Canvas
+            val gap = 4.dp.toPx()
+            val w = (size.width - gap * (budgets.size - 1)) / budgets.size
+            budgets.forEachIndexed { i, v ->
+                val h = size.height * (v / max)
+                val color = when { i == current -> accent; i < current -> ink; else -> faint }
+                val o = Offset(i * (w + gap), size.height - h)
+                val r = CornerRadius(6.dp.toPx().coerceAtMost(w / 2))
+                drawRoundRect(color, o, Size(w, h), r, alpha = if (selected != null && i != selected && i <= current) 0.35f else 1f)
+                if (i == selected && i > current) drawRoundRect(ink, o, Size(w, h), r, style = Stroke(2.dp.toPx()))
+            }
         }
+        Spacer(Modifier.height(10.dp))
+        Row {
+            Text(info.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text(info.value, style = MaterialTheme.typography.titleSmall)
+        }
+        Text(info.note, style = MaterialTheme.typography.bodySmall, color = C.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

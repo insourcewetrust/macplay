@@ -107,9 +107,10 @@ fun MainShell() {
 fun RoutePage(r: Route, usage: DayUsage, nav: Nav) {
     val back = nav.pop
     when (r) {
-        Route.Day -> DayPage(usage, back)
-        is Route.App -> AppPage(r.pkg, usage, back)
-        is Route.Cat -> CategoryPage(r.cat, usage, back)
+        is Route.Day -> DayPage(usage, r.day, back)
+        Route.Days -> DaysPage(usage, back)
+        is Route.App -> AppPage(r.pkg, usage, r.day, back)
+        is Route.Cat -> CategoryPage(r.cat, usage, r.day, back)
         is Route.EditApp -> EditAppPage(r.pkg, back)
         Route.PickApp -> PickAppPage("Quelle app ?", back, exclude = app.declic.data.Store.value.limits.map { it.pkg }.toSet()) { nav.replace(Route.EditApp(it.pkg)) }
         Route.PickSite -> PickSitePage(back) { nav.replace(Route.EditSite(it)) }

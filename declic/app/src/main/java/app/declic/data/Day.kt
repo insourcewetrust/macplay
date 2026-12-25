@@ -25,6 +25,8 @@ object Day {
 
     fun dow(epochDay: Long): String = LocalDate.ofEpochDay(epochDay).format(dowFmt).replace(".", "").take(3)
     fun long(epochDay: Long): String = LocalDate.ofEpochDay(epochDay).format(longFmt).replaceFirstChar { it.uppercase() }
+    private val monthFmt = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRENCH)
+    fun month(epochDay: Long): String = LocalDate.ofEpochDay(epochDay).format(monthFmt).replaceFirstChar { it.uppercase() }
     fun short(epochDay: Long): String = LocalDate.ofEpochDay(epochDay).format(shortFmt)
     fun dateTime(ms: Long): String {
         val z = Instant.ofEpochMilli(ms).atZone(zone)

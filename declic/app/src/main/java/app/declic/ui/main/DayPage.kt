@@ -1,6 +1,18 @@
 package app.declic.ui.main
 
 import androidx.compose.foundation.layout.Spacer
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import app.declic.ui.components.StatCell
+import app.declic.ui.components.IconAction
+import app.declic.ui.components.BarInfo
+import app.declic.logic.DayFacts
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -19,10 +31,8 @@ import app.declic.data.Day
 import app.declic.data.DayUsage
 import app.declic.data.Services
 import app.declic.data.Store
-import app.declic.data.fmtClock
 import app.declic.data.fmtMin
 import app.declic.logic.ProgramEngine
-import app.declic.logic.Stats
 import app.declic.model.AppCategory
 import app.declic.model.AppState
 import app.declic.model.WebCategory
@@ -41,7 +51,6 @@ import app.declic.ui.components.SectionTitle
 import app.declic.ui.components.Segmented
 import app.declic.ui.theme.C
 import app.declic.ui.theme.Ico
-import kotlin.math.abs
 
 private data class AppMin(val pkg: String, val label: String, val cat: AppCategory, val min: Int, val opens: Int)
 
@@ -80,55 +89,106 @@ private fun tips(s: AppState, apps: List<AppMin>, total: Int, budget: Int?, hour
     return out
 }
 
+/** "Aujourd'hui", "Hier", puis la date en toutes lettres. */
+fun dayTitle(d: Long, today: Long): String = when (d) { today -> "Aujourd'hui"; today - 1 -> "Hier"; else -> Day.long(d) }
+
+/** L'écart au budget, en une phrase. */
+fun budgetNote(min: Int, budget: Int): String = when {
+    min < budget -> "${fmtMin(budget - min)} sous ton budget de ${fmtMin(budget)}"
+    min == budget -> "Pile ton budget de ${fmtMin(budget)}"
+    else -> "${fmtMin(min - budget)} au-dessus de ton budget de ${fmtMin(budget)}"
+}
+
+/** Le détail d'une journée pour un graphique. [min] null : rien n'a été mesuré. */
+fun dayInfo(d: Long, today: Long, min: Int?, budget: Int?): BarInfo =
+    if (min == null) BarInfo(dayTitle(d, today), "Aucune mesure") else BarInfo(dayTitle(d, today), fmtMin(min), budget?.let { budgetNote(min, it) } ?: "")
+
+/** Une journée complète, en cours ou passée. Les flèches passent d'un jour à l'autre. */
 @Composable
-fun DayPage(usage: DayUsage, onBack: () -> Unit) {
+fun DayPage(usage: DayUsage, startDay: Long?, onBack: () -> Unit) {
     val nav = LocalNav.current
     val s by Store.state.collectAsState()
     val repo = Services.usage
     val today = Day.today()
-    val excluded = s.settings.excluded.toSet()
+    var day by rememberSaveable { mutableLongStateOf(startDay ?: today) }
+    val first = remember(s.history) { s.history.filter { it.totalMinutes > 0 || it.apps.isNotEmpty() }.minOfOrNull { it.epochDay } ?: today }
+    val isToday = day == today
+    val f = remember(s.history, s.settings.excluded, s.today, usage, day) { DayFacts.of(s, usage, day, today) }
     var view by rememberSaveable { mutableIntStateOf(0) }
     var allApps by rememberSaveable { mutableStateOf(false) }
     var allTips by rememberSaveable { mutableStateOf(false) }
+    var hour by rememberSaveable(day) { mutableStateOf<Int?>(null) }
 
-    val apps = remember(usage, s.settings.excluded) {
-        usage.appMs.filter { it.key !in excluded && it.key !in repo.ignored && it.value >= 60_000L }
-            .map { (p, ms) -> AppMin(p, repo.label(p), repo.category(p), (ms / 60_000L).toInt(), Stats.opensToday(s, usage.opens, p, today)) }
-            .sortedByDescending { it.min }
-    }
-    val total = (usage.totalMs / 60_000L).toInt()
-    val excludedMin = (usage.appMs.filterKeys { it in excluded }.values.sum() / 60_000L).toInt()
-    val budget = s.program?.let { ProgramEngine.budget(it) }
-    val hourly = usage.hourlyMs.map { (it / 60_000L).toInt() }
-    val avg7 = ProgramEngine.last7Average(s, today)
+    Page(dayTitle(day, today), onBack, subtitle = if (day >= today - 1) Day.long(day) else null, actions = {
+        Row {
+            IconAction(Icons.Rounded.ChevronLeft, "Jour précédent", enabled = day > first) { day-- }
+            IconAction(Icons.Rounded.ChevronRight, "Jour suivant", enabled = day < today) { day++ }
+        }
+    }) {
+        if (f == null) {
+            Text("Aucune mesure ce jour-là.", style = MaterialTheme.typography.bodyLarge, color = C.inkSoft)
+            return@Page
+        }
+        val apps = remember(f) {
+            f.apps.filter { it.key !in repo.ignored }.map { (p, m) -> AppMin(p, repo.label(p), repo.category(p), m, f.opens[p] ?: 0) }.sortedByDescending { it.min }
+        }
+        val total = f.total
+        val budget = f.budget
+        val avg7 = ProgramEngine.last7Average(s, day)
 
-    Page(Day.long(today), onBack) {
         Text(fmtMin(total), style = MaterialTheme.typography.displayMedium, color = if (budget != null && total > budget) C.over else C.ink)
         Text(
             when {
-                avg7 == null -> "de temps d'écran jusqu'ici."
-                total > avg7 -> "Déjà ${fmtMin(total - avg7)} de plus que ta moyenne de la semaine."
-                else -> "Ta moyenne de la semaine : ${fmtMin(avg7)}."
+                budget != null && (!isToday || total > budget) -> budgetNote(total, budget) + "."
+                avg7 == null -> "de temps d'écran" + if (isToday) " jusqu'ici." else "."
+                isToday && total > avg7 -> "Déjà ${fmtMin(total - avg7)} de plus que ta moyenne de la semaine."
+                isToday -> "Ta moyenne de la semaine : ${fmtMin(avg7)}."
+                else -> "de temps d'écran."
             },
             style = MaterialTheme.typography.bodyLarge, color = C.inkSoft
         )
         Spacer(Modifier.height(24.dp))
 
-        val tipList = remember(apps) { tips(s, apps, total, budget, hourly) }
-        tipList.take(if (allTips) 4 else 1).forEach { t ->
-            Notice(t.body, title = t.title, action = t.action, tone = C.accent, bg = C.accentSoft, onClick = t.go?.let { r -> { nav.push(r) } })
-            Spacer(Modifier.height(8.dp))
+        if (isToday) {
+            val tipList = remember(apps) { tips(s, apps, total, budget, f.hourly) }
+            tipList.take(if (allTips) 4 else 1).forEach { t ->
+                Notice(t.body, title = t.title, action = t.action, tone = C.accent, bg = C.accentSoft, onClick = t.go?.let { r -> { nav.push(r) } })
+                Spacer(Modifier.height(8.dp))
+            }
+            if (!allTips && tipList.size > 1) MoreRow(if (tipList.size == 2) "Voir une autre idée" else "Voir ${minOf(tipList.size, 4) - 1} autres idées") { allTips = true }
+            Spacer(Modifier.height(12.dp))
         }
-        if (!allTips && tipList.size > 1) MoreRow(if (tipList.size == 2) "Voir une autre idée" else "Voir ${minOf(tipList.size, 4) - 1} autres idées") { allTips = true }
-        Spacer(Modifier.height(12.dp))
 
-        if (hourly.any { it > 0 }) {
+        val tracked = s.limits.sumOf { f.opens[it.pkg] ?: 0 }
+        if (tracked > 0 || f.pauses > 0) {
+            Card {
+                Row {
+                    StatCell("$tracked", "ouvertures limitées", Modifier.weight(1f))
+                    StatCell("${f.renounced}", if (f.renounced > 1) "renoncés" else "renoncé", Modifier.weight(1f))
+                    if (f.hourly.size == 24) StatCell(fmtMin((21..23).sumOf { f.hourly[it] }), "après 21h", Modifier.weight(1f))
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+
+        if (f.hourly.size == 24 && f.hourly.any { it > 0 }) {
+            // Android garde le détail des visites une dizaine de jours : au-delà, l'heure reste sans nom d'app.
+            val byHour by produceState(emptyMap<String, LongArray>(), day, apps) {
+                value = withContext(Dispatchers.IO) {
+                    val a = Day.start(day)
+                    apps.take(8).associate { it.label to hourlyMs(repo.sessions(it.pkg, a, Day.start(day + 1)), a) }
+                }
+            }
+            val peak = f.hourly.indices.maxByOrNull { f.hourly[it] } ?: 0
+            val h = hour ?: peak
+            val who = byHour.mapValues { (it.value[h] / 60_000L).toInt() }.filterValues { it > 0 }.entries.sortedByDescending { it.value }
             SectionTitle("Heure par heure")
             Card {
-                val peak = hourly.indices.maxByOrNull { hourly[it] } ?: 0
-                Bars(hourly, (0 until 24).map { if (it % 6 == 0) "${it}h" else "" }, "Temps d'écran heure par heure", height = 100.dp, highlight = peak)
-                Spacer(Modifier.height(14.dp))
-                Text("Le plus chargé : ${fmtClock(peak * 60)} à ${fmtClock((peak + 1) * 60)}, avec ${fmtMin(hourly[peak])}.", style = MaterialTheme.typography.bodySmall, color = C.inkSoft)
+                Bars(
+                    f.hourly, (0 until 24).map { if (it % 6 == 0) "${it}h" else "" }, "Temps d'écran heure par heure",
+                    BarInfo("De ${h}h à ${h + 1}h" + if (hour == null) ", ton heure la plus chargée" else "", fmtMin(f.hourly[h]), who.take(3).joinToString(", ") { "${it.key}\u00A0${fmtMin(it.value)}" }),
+                    hour, { hour = it }, height = 100.dp, highlight = peak, noteLines = 2
+                )
             }
             Spacer(Modifier.height(20.dp))
         }
@@ -140,21 +200,25 @@ fun DayPage(usage: DayUsage, onBack: () -> Unit) {
                 if (view == 0) {
                     apps.take(if (allApps) apps.size else 6).forEachIndexed { i, a ->
                         if (i > 0) Gap()
-                        ListRow(a.label, if (a.opens > 0) plural(a.opens, "ouverture") else null, leading = { AppIcon(a.pkg, a.label) }, value = fmtMin(a.min)) { nav.push(Route.App(a.pkg)) }
+                        val lim = f.limits[a.pkg]?.takeIf { it > 0 }
+                        val sub = listOfNotNull(if (a.opens > 0) plural(a.opens, "ouverture") else null, lim?.takeIf { a.min > it }?.let { "${fmtMin(a.min - it)} de trop" }).joinToString(", ")
+                        ListRow(
+                            a.label, sub.replaceFirstChar { it.uppercase() }.ifEmpty { null }, leading = { AppIcon(a.pkg, a.label) },
+                            value = fmtMin(a.min), valueColor = if (lim != null && a.min > lim) C.over else C.inkSoft
+                        ) { nav.push(Route.App(a.pkg, day)) }
                     }
                     if (!allApps && apps.size > 6) { Gap(); MoreRow("Voir les ${apps.size} apps") { allApps = true } }
                 } else {
                     apps.groupBy { it.cat }.map { (c, l) -> c to l.sumOf { it.min } }.sortedByDescending { it.second }.forEachIndexed { i, (c, m) ->
                         if (i > 0) Gap()
-                        ListRow(c.label, if (total > 0) "${m * 100 / total} % de la journée" else null, leading = { IconTile(Ico.category(c)) }, value = fmtMin(m)) { nav.push(Route.Cat(c)) }
+                        ListRow(c.label, if (total > 0) "${m * 100 / total} % de la journée" else null, leading = { IconTile(Ico.category(c)) }, value = fmtMin(m)) { nav.push(Route.Cat(c, day)) }
                     }
                 }
             }
         }
 
-        val web = s.today.webMs.mapValues { (it.value / 60_000L).toInt() }.filterValues { it > 0 }.entries.sortedByDescending { it.value }
-            .mapNotNull { (k, m) -> runCatching { WebCategory.valueOf(k) }.getOrNull()?.let { it to m } }
-        if (web.isNotEmpty() && s.today.epochDay == today) Group("Dans ton navigateur") {
+        val web = f.web.entries.sortedByDescending { it.value }.mapNotNull { (k, m) -> runCatching { WebCategory.valueOf(k) }.getOrNull()?.let { it to m } }
+        if (web.isNotEmpty()) Group("Dans ton navigateur") {
             web.forEachIndexed { i, (c, m) ->
                 if (i > 0) Gap()
                 ListRow(c.label, icon = Ico.web(c), value = fmtMin(m)) { nav.push(Route.EditSite(c)) }
@@ -162,9 +226,36 @@ fun DayPage(usage: DayUsage, onBack: () -> Unit) {
         }
 
         val notes = buildList {
-            if (excludedMin > 0) add("${fmtMin(excludedMin)} d'apps qui ne comptent pas (GPS, musique...).")
-            if (s.today.epochDay == today && s.today.hiddenNotifs > 0) add("${plural(s.today.hiddenNotifs, "notification")} d'apps fermées mise${if (s.today.hiddenNotifs > 1) "s" else ""} en silence.")
+            if (f.excludedMin > 0) add("${fmtMin(f.excludedMin)} d'apps qui ne comptent pas (GPS, musique...).")
+            if (isToday && s.today.epochDay == today && s.today.hiddenNotifs > 0) add("${plural(s.today.hiddenNotifs, "notification")} d'apps fermées mise${if (s.today.hiddenNotifs > 1) "s" else ""} en silence.")
         }
         if (notes.isNotEmpty()) Text(notes.joinToString("\n"), style = MaterialTheme.typography.bodySmall, color = C.inkSoft, modifier = Modifier.padding(horizontal = 4.dp))
+    }
+}
+
+/** Toutes les journées mesurées, de la plus récente à la plus ancienne. */
+@Composable
+fun DaysPage(usage: DayUsage, onBack: () -> Unit) {
+    val s by Store.state.collectAsState()
+    val nav = LocalNav.current
+    val today = Day.today()
+    var shown by rememberSaveable { mutableIntStateOf(30) }
+    val past = s.history.filter { it.epochDay < today && (it.totalMinutes > 0 || it.apps.isNotEmpty()) }.sortedByDescending { it.epochDay }
+    Page("Mes journées", onBack, subtitle = "Touche un jour pour revoir ses apps, ses heures et ses ouvertures.") {
+        Group { ListRow("Aujourd'hui", "En cours", value = fmtMin((usage.totalMs / 60_000L).toInt())) { nav.push(Route.Day()) } }
+        past.take(shown).groupBy { Day.month(it.epochDay) }.forEach { (month, days) ->
+            Group(month) {
+                days.forEachIndexed { i, r ->
+                    if (i > 0) Gap()
+                    val b = r.budget
+                    val over = b != null && r.totalMinutes > b
+                    ListRow(
+                        if (r.epochDay == today - 1) "Hier" else Day.long(r.epochDay), b?.let { budgetNote(r.totalMinutes, it).substringBefore(" de ${fmtMin(it)}") },
+                        value = fmtMin(r.totalMinutes), valueColor = if (over) C.over else C.inkSoft
+                    ) { nav.push(Route.Day(r.epochDay)) }
+                }
+            }
+        }
+        if (past.size > shown) Group { MoreRow("Voir les jours d'avant") { shown += 60 } }
     }
 }

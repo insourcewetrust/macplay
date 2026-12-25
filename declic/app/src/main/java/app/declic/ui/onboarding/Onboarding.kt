@@ -72,6 +72,7 @@ import app.declic.model.Profile
 import app.declic.model.Trigger
 import app.declic.model.WebCategory
 import app.declic.ui.components.AppIcon
+import app.declic.ui.components.BarInfo
 import app.declic.ui.components.Breathing
 import app.declic.ui.components.Checkmark
 import app.declic.ui.components.Gap
@@ -456,12 +457,13 @@ private fun PlanStep(st: OnbState) {
     val curve = remember(p) { ProgramEngine.curve(p) }
     StepScaffold("Ton plan", "Décoche ce qui ne te convient pas. Tout se règle ensuite.", button = "Valider ce plan", onNext = { st.next() }) {
         app.declic.ui.components.Card {
-            StepChart(curve, p.baselineMinutes, 0)
-            Spacer(Modifier.height(12.dp))
-            Row {
-                Text("Cette semaine ${fmtMin(curve.first())}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                Text("Objectif ${fmtMin(p.targetMinutes)}", style = MaterialTheme.typography.titleSmall, color = C.inkSoft)
-            }
+            var sel by remember { mutableStateOf<Int?>(null) }
+            val i = sel ?: 0
+            StepChart(
+                curve, p.baselineMinutes, 0,
+                BarInfo("Semaine ${i + 1} sur ${curve.size}", "${fmtMin(curve[i])} / jour", if (i == curve.size - 1) "Ton objectif" else "Objectif final : ${fmtMin(p.targetMinutes)}"),
+                sel, { sel = it }
+            )
         }
         Spacer(Modifier.height(20.dp))
         if (plan.limits.isNotEmpty()) Group("Apps limitées") {

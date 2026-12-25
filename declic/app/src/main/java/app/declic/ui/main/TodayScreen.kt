@@ -87,7 +87,7 @@ fun TodayScreen(usage: DayUsage, onOpenRules: () -> Unit) {
             Spacer(Modifier.height(16.dp))
         }
 
-        Remaining(s, usage) { nav.push(Route.Day) }
+        Remaining(s, usage) { nav.push(Route.Day()) }
         Spacer(Modifier.height(24.dp))
 
         val live = liveRows(s, now)

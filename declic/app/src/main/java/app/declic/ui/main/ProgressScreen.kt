@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.Lock
@@ -56,7 +57,9 @@ import app.declic.logic.Badges
 import app.declic.logic.ProgramEngine
 import app.declic.logic.Stats
 import app.declic.model.CheckIn
+import app.declic.model.Program
 import app.declic.ui.components.AppIcon
+import app.declic.ui.components.BarInfo
 import app.declic.ui.components.Bars
 import app.declic.ui.components.Card
 import app.declic.ui.components.DotState
@@ -78,6 +81,18 @@ import app.declic.ui.theme.C
 import app.declic.ui.theme.Ico
 
 private fun signed(pct: Int): String = if (pct <= 0) "−${-pct} %" else "+$pct %"
+
+/** Une étape du programme : ce qui s'est passé, ou ce qui vient. */
+private fun stepInfo(p: Program, i: Int): BarInfo {
+    val logs = p.logs.filter { it.stepIndex == i }
+    val note = when {
+        i == p.stepIndex -> if (logs.isEmpty()) "En cours" else "En cours, ${logs.size + 1}e essai"
+        i > p.stepIndex -> if (i == p.totalSteps - 1) "Ton objectif" else "À venir"
+        logs.isEmpty() -> "Terminée"
+        else -> logs.last().let { "${it.successDays} jours réussis sur ${it.totalDays}, du ${Day.short(it.startEpochDay)} au ${Day.short(it.endEpochDay - 1)}" }
+    }
+    return BarInfo("Semaine ${i + 1}", "${fmtMin(ProgramEngine.budgetForStep(p, i))} / jour", note)
+}
 
 /** Une seule réponse en haut (est-ce que ça baisse ?), puis la semaine, puis le détail. */
 @Composable
@@ -110,7 +125,7 @@ fun ProgressScreen() {
             Card {
                 val dots = weekDots(s, today)
                 val ok = dots.count { it.second == DotState.DONE }
-                WeekStrip(dots)
+                WeekStrip(dots) { nav.push(Route.Day(p.stepStartEpochDay + it)) }
                 Spacer(Modifier.height(16.dp))
                 Text(
                     when {
@@ -122,12 +137,8 @@ fun ProgressScreen() {
                 )
                 if (!p.finished && p.totalSteps > 1) {
                     Spacer(Modifier.height(20.dp))
-                    StepChart(ProgramEngine.curve(p), p.baselineMinutes, p.stepIndex, height = 72.dp)
-                    Spacer(Modifier.height(8.dp))
-                    Row {
-                        Text("Départ ${fmtMin(p.baselineMinutes)}", style = MaterialTheme.typography.bodySmall, color = C.inkSoft, modifier = Modifier.weight(1f))
-                        Text("Objectif ${fmtMin(p.targetMinutes)}", style = MaterialTheme.typography.bodySmall, color = C.inkSoft)
-                    }
+                    var step by rememberSaveable { mutableStateOf<Int?>(null) }
+                    StepChart(ProgramEngine.curve(p), p.baselineMinutes, p.stepIndex, stepInfo(p, step ?: p.stepIndex), step, { step = it }, height = 72.dp)
                 }
             }
             Spacer(Modifier.height(20.dp))
@@ -143,20 +154,30 @@ fun ProgressScreen() {
             val byDay = s.history.associateBy { it.epochDay }
             val values = days.map { byDay[it]?.totalMinutes ?: 0 }
             val budgets = days.map { byDay[it]?.budget }
-            Bars(values, dayLabels(days, if (range == 7) 1 else 5), "Temps d'écran par jour sur $range jours", budgets = budgets)
             val judged = days.indices.filter { budgets[it] != null && values[it] > 0 }
-            if (judged.isNotEmpty()) {
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    "${judged.count { values[it] <= budgets[it]!! }} jours sur ${judged.size} sous ton budget. En pointillés, le budget.",
-                    style = MaterialTheme.typography.bodySmall, color = C.inkSoft
-                )
-            }
+            var sel by rememberSaveable(range) { mutableStateOf<Int?>(null) }
+            val i = sel
+            val info = if (i != null) dayInfo(days[i], today, byDay[days[i]]?.totalMinutes, budgets[i])
+            else BarInfo(
+                "Moyenne par jour", values.filter { it > 0 }.let { if (it.isEmpty()) "Pas encore de mesure" else fmtMin(it.sum() / it.size) },
+                if (judged.isEmpty()) "" else "${judged.count { values[it] <= budgets[it]!! }} jours sur ${judged.size} sous ton budget"
+            )
+            Bars(
+                values, dayLabels(days, if (range == 7) 1 else 5), "Temps d'écran par jour sur $range jours", info, i, { sel = it }, budgets = budgets,
+                onOpen = if (i != null && byDay[days[i]] != null) ({ nav.push(Route.Day(days[i])) }) else null
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "Touche une barre pour voir le jour." + if (judged.isNotEmpty()) " En pointillés, ton budget." else "",
+                style = MaterialTheme.typography.bodySmall, color = C.inkSoft
+            )
         }
         Spacer(Modifier.height(20.dp))
 
         val tracked = s.limits.map { it.pkg }.toSet()
         Group {
+            ListRow("Toutes mes journées", icon = Icons.Rounded.CalendarMonth) { nav.push(Route.Days) }
+            Gap()
             if (tracked.isNotEmpty()) {
                 val a = Stats.avgPerDay(s, tracked, today - 7, today)
                 ListRow("Ouvertures", "De tes apps limitées", icon = Icons.Rounded.TouchApp, value = a?.let { "${Math.round(it)} / jour" }) { nav.push(Route.Opens) }
@@ -192,7 +213,15 @@ fun OpensPage(onBack: () -> Unit) {
             }
             Spacer(Modifier.height(20.dp))
             val days = ((today - 13)..today).toList()
-            Bars(Stats.series(s, days, tracked, today), dayLabels(days, 3), "Ouvertures par jour sur 14 jours", highlight = 13)
+            val series = Stats.series(s, days, tracked, today)
+            var sel by rememberSaveable { mutableIntStateOf(13) }
+            val d = days[sel]
+            val top = s.limits.map { it.label to Stats.series(s, listOf(d), setOf(it.pkg), today).first() }.filter { it.second > 0 }.sortedByDescending { it.second }
+            Bars(
+                series, dayLabels(days, 3), "Ouvertures par jour sur 14 jours",
+                BarInfo(dayTitle(d, today), plural(series[sel], "ouverture"), top.take(3).joinToString(", ") { "${it.first} ${it.second}" }),
+                sel, { sel = it ?: 13 }, onOpen = if (d == today || s.history.any { it.epochDay == d }) ({ nav.push(Route.Day(d)) }) else null
+            )
             if (ren.pauses > 0) {
                 Spacer(Modifier.height(14.dp))
                 Text("Cette semaine, tu as renoncé ${ren.renounced} fois sur ${ren.pauses} devant la pause.", style = MaterialTheme.typography.bodySmall, color = C.inkSoft)

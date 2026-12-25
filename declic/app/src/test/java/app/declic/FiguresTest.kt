@@ -4,6 +4,7 @@ import app.declic.data.DayUsage
 import app.declic.data.Exclusions
 import app.declic.data.History
 import app.declic.data.Store
+import app.declic.logic.DayFacts
 import app.declic.logic.ProgramEngine
 import app.declic.logic.Stats
 import app.declic.model.AppState
@@ -103,5 +104,23 @@ class FiguresTest {
             settings = Settings(excluded = listOf(WHATSAPP))
         )
         assertEquals(101, Exclusions.recount(later).program!!.baselineMinutes)
+    }
+
+    @Test
+    fun `une journee passee se relit avec ses chiffres a elle`() {
+        val r = DayRecord(
+            d0, 60, apps = mapOf(TIKTOK to 40, "a" to 20, GPS to 30), opens = mapOf(TIKTOK to 9, GPS to 2), guardOpens = mapOf(TIKTOK to 6),
+            budget = 50, limits = mapOf(TIKTOK to 25), pauses = mapOf(TIKTOK to 8), renounced = mapOf(TIKTOK to 2)
+        )
+        val s = AppState(history = listOf(r), settings = Settings(excluded = listOf(GPS)))
+        val f = DayFacts.of(s, nothing, d0, d0 + 3)!!
+        assertEquals(60, f.total)
+        assertEquals(mapOf(TIKTOK to 40, "a" to 20), f.apps)
+        assertEquals(30, f.excludedMin)
+        assertEquals(6, f.opens[TIKTOK])
+        assertEquals(50, f.budget)
+        assertEquals(25, f.limits[TIKTOK])
+        assertEquals(2, f.renounced)
+        assertNull(DayFacts.of(s, nothing, d0 + 1, d0 + 3))
     }
 }

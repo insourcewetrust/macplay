@@ -6,9 +6,11 @@ import app.declic.model.WebCategory
 
 /** Pages empilées par-dessus les onglets. Une chose = une page, toujours la même, d'où qu'on vienne. */
 sealed class Route {
-    data object Day : Route()
-    data class App(val pkg: String) : Route()
-    data class Cat(val cat: AppCategory) : Route()
+    /** [day] null : aujourd'hui. */
+    data class Day(val day: Long? = null) : Route()
+    data object Days : Route()
+    data class App(val pkg: String, val day: Long? = null) : Route()
+    data class Cat(val cat: AppCategory, val day: Long? = null) : Route()
     data class EditApp(val pkg: String) : Route()
     data object PickApp : Route()
     data object PickSite : Route()

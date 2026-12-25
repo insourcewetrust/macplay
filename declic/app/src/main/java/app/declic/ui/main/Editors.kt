@@ -346,7 +346,7 @@ fun PickAppPage(title: String, onBack: () -> Unit, exclude: Set<String> = emptyS
         }
     }
     Column(Modifier.fillMaxSize().background(C.bg).statusBarsPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) { IconAction(Icons.AutoMirrored.Rounded.ArrowBack, "Retour", onBack) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) { IconAction(Icons.AutoMirrored.Rounded.ArrowBack, "Retour", onClick = onBack) }
         Column(Modifier.padding(horizontal = Gutter)) {
             Text(title, style = MaterialTheme.typography.headlineLarge)
             Spacer(Modifier.height(16.dp))
