@@ -15,6 +15,7 @@ import app.declic.data.Store
 import app.declic.data.fmtMs
 import app.declic.logic.AddressBar
 import app.declic.logic.BlockReason
+import app.declic.logic.EscapeWindow
 import app.declic.logic.Policy
 import app.declic.logic.ProgramEngine
 import app.declic.logic.Verdict
@@ -63,6 +64,11 @@ class GuardService : AccessibilityService() {
         /** Appelé par le filtre DNS quand il coupe un domaine. */
         fun onDnsBlocked(host: String, cat: WebCategory) {
             instance?.let { g -> g.handler.post { g.showDnsBlock(host, cat) } }
+        }
+
+        /** L'écran de blocage envoie le navigateur vers une page neutre : on lui laisse le temps d'y arriver. */
+        fun onEscape() {
+            instance?.escape?.open(System.currentTimeMillis())
         }
 
         fun isEnabled(ctx: Context): Boolean {
@@ -148,6 +154,7 @@ class GuardService : AccessibilityService() {
     private var webTick = 0
     private var lastWebBlockHost: String? = null
     private var lastWebBlockAt = 0L
+    private val escape = EscapeWindow()
 
     private val evalSoon = Runnable { evaluate() }
 
@@ -342,7 +349,7 @@ class GuardService : AccessibilityService() {
         Notifier.alert(this, pkg.hashCode(), "Plus que ${fmtMs(remainingMs.coerceAtLeast(60_000))} sur $label", "Prépare-toi à décrocher. Pas de rallonge possible, c'est le deal.")
     }
 
-    private fun block(pkg: String, reason: BlockReason, detail: String, back: Boolean = false) {
+    private fun block(pkg: String, reason: BlockReason, detail: String, back: Boolean = false, web: Boolean = false) {
         // Pas de retour à l'accueil pour les apps : ça déclencherait le mode réduit (PiP) de YouTube & co.
         // On recouvre l'app directement, sans "action utilisateur", ce qui empêche l'entrée en PiP.
         val now = System.currentTimeMillis()
@@ -361,6 +368,7 @@ class GuardService : AccessibilityService() {
             .putExtra(BlockActivity.EXTRA_REASON, reason.name)
             .putExtra(BlockActivity.EXTRA_PKG, pkg)
             .putExtra(BlockActivity.EXTRA_DETAIL, detail)
+            .putExtra(BlockActivity.EXTRA_WEB, web)
             .putExtra(BlockActivity.EXTRA_LABEL, if (reason == BlockReason.WEB || reason == BlockReason.PROTECTION) "" else Services.usage.label(pkg))
         handler.postDelayed({ runCatching { startActivity(i) } }, if (back) 50 else 0)
         handler.postDelayed({ sweepPip() }, 800)
@@ -484,6 +492,7 @@ class GuardService : AccessibilityService() {
         val fg = foreground ?: return
         if (!isBrowserPkg(fg)) return
         val now = System.currentTimeMillis()
+        if (escape.isOpen(now)) return // l'ancienne page finit de se fermer
         val base = host.removePrefix("www.")
         if (now - lastDnsBlock < 6_000 || now - (dnsBlockedAt[base] ?: 0L) < 20_000) return
         when (AddressBar.onCut(readBar(fg), lastBarHost.takeIf { lastBarPkg == fg }, cat, attempt)) {
@@ -499,7 +508,7 @@ class GuardService : AccessibilityService() {
         val v = Policy.webVerdict(Store.value, cat, Store.webMsToday(cat))
         val detail = (if (v is Verdict.Block) v.detail else "Les sites « ${cat.label} » sont coupés pour le moment.")
         lastBarHost = null // après le retour arrière, on relira l'adresse réelle
-        block(fg, BlockReason.WEB, "$base\n\n$detail", back = true)
+        block(fg, BlockReason.WEB, "$base\n\n$detail", back = true, web = true)
     }
 
     private fun onHost(pkg: String, host: String) {
@@ -517,11 +526,15 @@ class GuardService : AccessibilityService() {
     }
 
     private fun checkWeb(pkg: String) {
-        val cat = webCat ?: return
+        val cat = webCat
+        if (cat == null) {
+            if (webHost != null) escape.shouldBlock(false, System.currentTimeMillis())
+            return
+        }
         val running = if (webSince > 0) System.currentTimeMillis() - webSince else 0L
         val v = Policy.webVerdict(Store.value, cat, Store.webMsToday(cat) + running)
         webHostForMsg = webHost
-        if (v is Verdict.Block) {
+        if (escape.shouldBlock(v is Verdict.Block, System.currentTimeMillis()) && v is Verdict.Block) {
             // Même site encore affiché juste après un blocage : on laisse le temps au retour arrière.
             val now = System.currentTimeMillis()
             if (webHost == lastWebBlockHost && now - lastWebBlockAt < 3_000) return
@@ -531,7 +544,7 @@ class GuardService : AccessibilityService() {
             webCat = null
             webHost = null
             lastBarHost = null
-            block(pkg, v.reason, "${webHostForMsg ?: ""}\n\n${v.detail}".trim(), back = true)
+            block(pkg, v.reason, "${webHostForMsg ?: ""}\n\n${v.detail}".trim(), back = true, web = true)
         }
     }
 

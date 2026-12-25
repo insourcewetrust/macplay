@@ -5,6 +5,7 @@ import app.declic.logic.AddressBar
 import app.declic.logic.AddressBar.Bar
 import app.declic.logic.AddressBar.Cut
 import app.declic.logic.AddressBar.Move
+import app.declic.logic.EscapeWindow
 import app.declic.logic.VisitTracker
 import app.declic.model.WebCategory.RESEAUX_SOCIAUX
 import app.declic.model.WebCategory.VIDEO
@@ -56,6 +57,19 @@ class BrowserTest {
     fun `barre cachee pendant le defilement, on reste sur le site`() {
         assertEquals(Move.KEEP, AddressBar.move(hidden))
         assertEquals(Move.SITE, AddressBar.move(bar("lemonde.fr/article")))
+    }
+
+    @Test
+    fun `navigateur rouvert sur une page bloquee, on peut en sortir`() {
+        assertEquals(null, DomainCatalog.categoryOf("google.com")) // la page neutre n'est jamais bloquée
+        val e = EscapeWindow()
+        assertTrue(e.shouldBlock(true, 1_000))
+        e.open(2_000)
+        assertFalse(e.shouldBlock(true, 3_000)) // l'ancienne page est encore là une seconde
+        assertFalse(e.shouldBlock(false, 4_000)) // arrivé sur la page neutre
+        assertTrue(e.shouldBlock(true, 5_000)) // revenir au site bloqué est coupé tout de suite
+        e.open(6_000)
+        assertTrue(e.shouldBlock(true, 14_500)) // rester sur la page ne marche pas non plus
     }
 
     @Test

@@ -76,6 +76,7 @@ import app.declic.ui.components.IconTile
 import app.declic.ui.components.ListRow
 import app.declic.ui.components.Overline
 import app.declic.ui.components.PrimaryButton
+import app.declic.ui.components.SecondaryButton
 import app.declic.ui.components.Tag
 import app.declic.ui.theme.C
 import app.declic.ui.theme.DeclicTheme
@@ -109,12 +110,16 @@ class BlockActivity : ComponentActivity() {
         const val EXTRA_DETAIL = "detail"
         const val EXTRA_LABEL = "label"
         const val EXTRA_PKG = "pkg"
+        /** C'est un site qui est bloqué, pas le navigateur ([EXTRA_PKG]) qui l'affiche. */
+        const val EXTRA_WEB = "web"
+        private const val NEUTRAL_PAGE = "https://www.google.com/"
     }
 
     private var reason by mutableStateOf(BlockReason.DAILY)
     private var detail by mutableStateOf("")
     private var label by mutableStateOf("")
     private var pkg by mutableStateOf("")
+    private var web by mutableStateOf(false)
     /** Change à chaque nouveau blocage : l'écran repart de zéro (compte à rebours, fenêtre du pass fermée). */
     private var seq by mutableIntStateOf(0)
     private var stopped = false
@@ -127,7 +132,7 @@ class BlockActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = goHome()
         })
-        setContent { DeclicTheme { key(seq) { BlockScreen(reason, detail, label, pkg, onHome = { goHome() }, onPassUsed = { reopen() }) } } }
+        setContent { DeclicTheme { key(seq) { BlockScreen(reason, detail, label, pkg, web, onHome = { goHome() }, onOtherPage = { otherPage() }, onPassUsed = { reopen() }) } } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -149,6 +154,22 @@ class BlockActivity : ComponentActivity() {
         detail = i?.getStringExtra(EXTRA_DETAIL) ?: ""
         label = i?.getStringExtra(EXTRA_LABEL) ?: ""
         pkg = i?.getStringExtra(EXTRA_PKG) ?: ""
+        web = i?.getBooleanExtra(EXTRA_WEB, false) ?: false
+    }
+
+    /**
+     * Sort le navigateur de la page bloquée en lui faisant ouvrir une page neutre. Se présenter sous son
+     * propre identifiant lui demande de remplacer l'onglet affiché ; sinon il en ouvre un nouveau.
+     */
+    private fun otherPage() {
+        app.declic.service.Gate.grant(pkg)
+        app.declic.service.GuardService.onEscape()
+        val i = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(NEUTRAL_PAGE))
+            .setPackage(pkg)
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(android.provider.Browser.EXTRA_APPLICATION_ID, pkg)
+        if (runCatching { startActivity(i) }.isSuccess) finishAndRemoveTask() else goHome()
     }
 
     /** Pass utilisé : on rouvre l'app là où elle en était. */
@@ -181,7 +202,10 @@ private fun headline(reason: BlockReason, label: String): String = when (reason)
 }
 
 @Composable
-private fun BlockScreen(reason: BlockReason, detail: String, label: String, pkg: String, onHome: () -> Unit, onPassUsed: () -> Unit) {
+private fun BlockScreen(
+    reason: BlockReason, detail: String, label: String, pkg: String, web: Boolean,
+    onHome: () -> Unit, onOtherPage: () -> Unit, onPassUsed: () -> Unit
+) {
     val s = Store.value
     var showPass by remember { mutableStateOf(false) }
     val quote = remember { QUOTES.random() }
@@ -193,9 +217,9 @@ private fun BlockScreen(reason: BlockReason, detail: String, label: String, pkg:
         while (countdown > 0) { delay(1000); countdown-- }
     }
     val parts = detail.split("\n\n", limit = 2)
-    val host = if (reason == BlockReason.WEB && parts.size == 2) parts[0].trim() else null
+    val host = if (web && parts.size == 2) parts[0].trim() else null
     val body = (if (host != null) parts[1] else detail).trim()
-    val showApp = pkg.isNotBlank() && reason != BlockReason.WEB && reason != BlockReason.PROTECTION
+    val showApp = pkg.isNotBlank() && !web && reason != BlockReason.PROTECTION
 
     Column(Modifier.fillMaxSize().background(C.bg).statusBarsPadding().navigationBarsPadding()) {
         // Contenu défilable : le bouton de sortie reste TOUJOURS visible en bas, quelle que soit la taille de l'écran.
@@ -244,7 +268,10 @@ private fun BlockScreen(reason: BlockReason, detail: String, label: String, pkg:
                 style = MaterialTheme.typography.bodySmall, color = C.inkSoft, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
             )
             PrimaryButton(if (countdown > 0) "Respire  ·  $countdown" else "Retour à l'accueil", enabled = countdown == 0, onClick = onHome)
-            if (pkg.isNotBlank()) {
+            if (web && pkg.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                SecondaryButton("Aller sur une autre page", enabled = countdown == 0, onClick = onOtherPage)
+            } else if (pkg.isNotBlank()) {
                 val refusal = Policy.passRefusal(s, reason)
                 if (refusal == null) {
                     TextAction(

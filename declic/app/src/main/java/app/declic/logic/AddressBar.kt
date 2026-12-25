@@ -42,6 +42,23 @@ object AddressBar {
 }
 
 /**
+ * Sortie d'une page bloquée. Le navigateur se rouvre souvent pile sur cette page : sans quelques secondes
+ * de tolérance, il serait recoupé avant d'avoir pu en charger une autre, et resterait inutilisable.
+ */
+class EscapeWindow(private val windowMs: Long = 8_000) {
+    private var until = 0L
+
+    fun open(now: Long) { until = now + windowMs }
+    fun isOpen(now: Long): Boolean = now < until
+
+    /** Faut-il bloquer le site affiché ? Arriver sur un site permis referme aussitôt la tolérance. */
+    fun shouldBlock(siteBlocked: Boolean, now: Long): Boolean {
+        if (!siteBlocked) { until = 0L; return false }
+        return !isOpen(now)
+    }
+}
+
+/**
  * Distingue une nouvelle ouverture d'un simple aller-retour. Revenir dans une app moins de 30 s après
  * l'avoir quittée, sans passer par l'accueil ni par un écran Déclic, c'est la même visite.
  */
